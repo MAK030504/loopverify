@@ -35,10 +35,10 @@ index 7eb0416..b8c483f 100644
  
  } //namespace ORB_SLAM
 diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
-index 5e317dd..8475478 100644
+index 5e317dd..22ce456 100644
 --- a/src/LoopClosing.cc
 +++ b/src/LoopClosing.cc
-@@ -30,6 +30,10 @@
+@@ -30,6 +30,11 @@
  
  #include<mutex>
  #include<thread>
@@ -46,10 +46,11 @@ index 5e317dd..8475478 100644
 +#include<fstream>
 +#include<iomanip>
 +#include<algorithm>
++#include<algorithm>
  
  
  namespace ORB_SLAM2
-@@ -41,6 +45,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
+@@ -41,6 +46,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
      mbStopGBA(false), mpThreadGBA(NULL), mbFixScale(bFixScale), mnFullBAIdx(0)
  {
      mnCovisibilityConsistencyTh = 3;
@@ -67,7 +68,7 @@ index 5e317dd..8475478 100644
  }
  
  void LoopClosing::SetTracker(Tracking *pTracker)
-@@ -70,8 +85,17 @@ void LoopClosing::Run()
+@@ -70,8 +86,17 @@ void LoopClosing::Run()
                 // In the stereo/RGBD case s=1
                 if(ComputeSim3())
                 {
@@ -87,7 +88,46 @@ index 5e317dd..8475478 100644
                 }
              }
          }       
-@@ -329,6 +353,7 @@ bool LoopClosing::ComputeSim3()
+@@ -249,6 +274,10 @@ bool LoopClosing::ComputeSim3()
+ 
+     int nCandidates=0; //candidates with enough matches
+ 
++    // loopverify: per-candidate stage statistics (-1 = stage not reached)
++    vector<int> lvBow(nInitialCandidates,-1), lvModels(nInitialCandidates,0), lvBestInl(nInitialCandidates,-1);
++    vector<int> lvBad(nInitialCandidates,0), lvExhausted(nInitialCandidates,0);
++
+     for(int i=0; i<nInitialCandidates; i++)
+     {
+         KeyFrame* pKF = mvpEnoughConsistentCandidates[i];
+@@ -259,10 +288,12 @@ bool LoopClosing::ComputeSim3()
+         if(pKF->isBad())
+         {
+             vbDiscarded[i] = true;
++            lvBad[i] = 1; // loopverify
+             continue;
+         }
+ 
+         int nmatches = matcher.SearchByBoW(mpCurrentKF,pKF,vvpMapPointMatches[i]);
++        lvBow[i] = nmatches; // loopverify
+ 
+         if(nmatches<20)
+         {
+@@ -305,6 +336,7 @@ bool LoopClosing::ComputeSim3()
+             {
+                 vbDiscarded[i]=true;
+                 nCandidates--;
++                lvExhausted[i] = 1; // loopverify
+             }
+ 
+             // If RANSAC returns a Sim3, perform a guided matching and optimize with all correspondences
+@@ -324,11 +356,14 @@ bool LoopClosing::ComputeSim3()
+ 
+                 g2o::Sim3 gScm(Converter::toMatrix3d(R),Converter::toVector3d(t),s);
+                 const int nInliers = Optimizer::OptimizeSim3(mpCurrentKF, pKF, vpMapPointMatches, gScm, 10, mbFixScale);
++                lvModels[i]++; // loopverify
++                lvBestInl[i] = std::max(lvBestInl[i], nInliers);
+ 
+                 // If optimization is succesful stop ransacs and continue
                  if(nInliers>=20)
                  {
                      bMatch = true;
@@ -95,7 +135,7 @@ index 5e317dd..8475478 100644
                      mpMatchedKF = pKF;
                      g2o::Sim3 gSmw(Converter::toMatrix3d(pKF->GetRotation()),Converter::toVector3d(pKF->GetTranslation()),1.0);
                      mg2oScw = gScm*gSmw;
-@@ -341,6 +366,21 @@ bool LoopClosing::ComputeSim3()
+@@ -341,6 +376,42 @@ bool LoopClosing::ComputeSim3()
          }
      }
  
@@ -112,12 +152,33 @@ index 5e317dd..8475478 100644
 +        for(int i=0; i<nInitialCandidates; i++)
 +            af << (i ? " " : "") << mvpEnoughConsistentCandidates[i]->mnId;
 +        af << "," << (bMatch ? 1 : 0) << "," << (bMatch ? (long)mpMatchedKF->mnId : -1L) << "\n";
++
++        // One row per candidate: where in ComputeSim3 it stopped.
++        // stage: bad_kf | bow_lt20 | ransac_no_model | sim3_inl_lt20 | matched | not_tried (another candidate matched first)
++        const std::string ccsv = mDumpDir + "/attempt_candidates.csv";
++        const bool cheader = !std::ifstream(ccsv.c_str()).good();
++        std::ofstream cf(ccsv.c_str(), std::ios::app);
++        cf << std::setprecision(17);
++        if(cheader)
++            cf << "cur_kf_id,cur_t,cand_kf_id,cand_t,n_bow_matches,n_ransac_models,best_sim3_inliers,ransac_exhausted,stage\n";
++        for(int i=0; i<nInitialCandidates; i++)
++        {
++            KeyFrame* pKF = mvpEnoughConsistentCandidates[i];
++            std::string stage;
++            if(lvBad[i]) stage = "bad_kf";
++            else if(lvBow[i] < 20) stage = "bow_lt20";
++            else if(bMatch && pKF == mpMatchedKF) stage = "matched";
++            else if(lvModels[i] == 0) stage = lvExhausted[i] ? "ransac_no_model" : "not_tried";
++            else stage = (lvBestInl[i] < 20) ? "sim3_inl_lt20" : "not_tried";
++            cf << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << "," << pKF->mnId << "," << pKF->mTimeStamp << ","
++               << lvBow[i] << "," << lvModels[i] << "," << lvBestInl[i] << "," << lvExhausted[i] << "," << stage << "\n";
++        }
 +    }
 +
      if(!bMatch)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -382,6 +422,10 @@ bool LoopClosing::ComputeSim3()
+@@ -382,6 +453,10 @@ bool LoopClosing::ComputeSim3()
              nTotalMatches++;
      }
  
@@ -128,7 +189,7 @@ index 5e317dd..8475478 100644
      if(nTotalMatches>=40)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -773,4 +817,50 @@ bool LoopClosing::isFinished()
+@@ -773,4 +848,50 @@ bool LoopClosing::isFinished()
  }
  
  

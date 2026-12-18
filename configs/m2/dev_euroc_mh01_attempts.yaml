@@ -1,0 +1,9 @@
+# Where ORB-SLAM2's ComputeSim3 rejects the retrieved DBoW2 candidates on MH_01,
+# and whether those candidates are true revisits by GT (development check, not a result).
+experiment: m2_dev_euroc_mh01_attempts
+attempts_csv: results/m2_dev/MH_01_easy_vo/candidates/attempt_candidates.csv
+gt_path: results/m0_smoke/MH_01_easy/groundtruth.tum   # IMU body frame; ~0.1 m from the camera
+gt_max_dt_s: 0.02
+# Development tolerance only (final tolerances are chosen on validation data, D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 0.0}
+out_dir: results/m2_dev/MH_01_easy_vo/attempt_stages

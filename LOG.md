@@ -226,3 +226,21 @@ One row per dumped candidate: ids, times, matches, `passes_gv40`, path length be
 - `attempts.csv`: **467** `ComputeSim3` calls (keyframes with consistent DBoW2 candidates), **0** Sim3 matches, so `candidates.csv` is empty.
 - This is not caused by the patch: the unpatched M0 run (`results/m0_smoke/MH_01_easy/orbslam2.log`, loops applied) printed "Loop detected!" **0** times as well.
 - So in this setup ORB-SLAM2 stereo closes no loop on MH_01. Which `ComputeSim3` stage rejects the candidates (BoW matches < 20, Sim3 RANSAC, or < 20 inliers after `OptimizeSim3`) is not logged yet, and whether the retrieved candidate pairs are true revisits has not been checked against GT. Not concluded either way.
+
+**Stage logging (2026-12-19).** The patch now also writes `attempt_candidates.csv`: one row per retrieved candidate with its BoW match count, RANSAC models, best Sim3 inliers and the stage where it stopped. Analysis: `scripts/m2_attempt_stages.py configs/m2/dev_euroc_mh01_attempts.yaml` -> `results/m2_dev/MH_01_easy_vo/attempt_stages/`. Re-run of MH_01 (VO mode, `VOLUME=1`, median tracking 116 ms/frame):
+
+| | count |
+|---|---|
+| keyframes with consistent DBoW2 candidates | 423 |
+| retrieved candidates | 737 |
+| stopped at `SearchByBoW` < 20 matches | **737 (all)** |
+| reached Sim3 RANSAC | 0 |
+| BoW matches: median / max | 4 / 11 |
+| GT label at 2 m / 30° (development tolerance): true / false / no GT | 5 / 729 / 3 |
+| GT distance between the two keyframes, median | 5.7 m |
+
+- Every candidate fails at the **first** geometric stage (fewer than 20 BoW feature matches), so the later stages and the dumper are never reached. That is why `candidates.csv` is empty.
+- DBoW2 retrieval on MH_01 returns almost only wrong places: 729 of 734 GT-matched candidates are false at 2 m / 30°.
+- The 5 GT-true candidates (keyframes 133–136 against 59–75, 36–44 s apart, 1.0–1.6 m and 19–27° apart) have only 0–3 BoW matches: close in position but probably little shared view. This shows that a position/angle tolerance alone can label pairs as "true" that no visual method could match; relevant to choosing tolerances (D4).
+- Not concluded: why MH_01 yields no closable loop. I have not checked whether ORB-SLAM2 is expected to close a loop on MH_01 at all, so this is not evidence of a build problem (tracking is fine: ATE 0.039 m in M0).
+- Consequence for M2: EuRoC MH_01 cannot test the dumper end to end. The dumper path after `SearchByBoW` is still untested on real data; the Warehouse sequence (download in progress) is the next test.
