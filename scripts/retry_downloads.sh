@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Retry the Google Drive downloads that hit "Quota exceeded" (LOG.md M1.4).
 # Ordinary full downloads, retried every RETRY_H hours, one file at a time,
-# for at most MAX_H hours. Usage: bash scripts/retry_downloads.sh
+# for at most MAX_H hours. Usage: [ONLY=<substring>] bash scripts/retry_downloads.sh
+# ONLY: download only the files whose output path contains this text (e.g. escalator).
 set -uo pipefail
 cd "$(dirname "$0")/.."
 START_DELAY_H="${START_DELAY_H:-0}"
@@ -19,6 +20,7 @@ sleep $((START_DELAY_H * 3600))
 deadline=$(( $(date +%s) + MAX_H * 3600 ))
 for entry in "${FILES[@]}"; do
   id="${entry%% *}"; out="${entry#* }"
+  if [ -n "${ONLY:-}" ] && [[ "$out" != *"$ONLY"* ]]; then continue; fi
   while :; do
     log "try $out"
     if bash scripts/fetch_gdrive.sh "$id" "$out" >> "$LOGF" 2>&1; then

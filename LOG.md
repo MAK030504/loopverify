@@ -219,3 +219,10 @@ One row per dumped candidate: ids, times, matches, `passes_gv40`, path length be
 ### M2.4 Practical notes
 
 - **Run time:** the M0 run took 25.5 min for a 182 s sequence (median tracking 157 ms/frame; the ORB-SLAM2 paper reports real time). The first VO run with the viewer off was still >10 min, so the viewer is not the cause. Suspected cause: Docker Desktop bind-mount file access from the Windows drive (not verified). `scripts/run_orbslam2_euroc.sh` now has `VOLUME=1`, which copies the sequence into a Docker named volume once. Timing results (E5) must not be taken from this setup either way.
+- **`VOLUME=1` result (MH_01, VO mode, viewer off, 2026-12-18):** median tracking 114 ms/frame (mean 131 ms), against 157 ms in M0; total wall time 987 s including the one-time copy into the volume. File access is only a small part of the slowdown; the main cause is still unknown (Docker Desktop CPU/memory limits are the next suspect, not checked).
+
+### M2.5 First candidate dump on EuRoC MH_01_easy: no candidates
+
+- `attempts.csv`: **467** `ComputeSim3` calls (keyframes with consistent DBoW2 candidates), **0** Sim3 matches, so `candidates.csv` is empty.
+- This is not caused by the patch: the unpatched M0 run (`results/m0_smoke/MH_01_easy/orbslam2.log`, loops applied) printed "Loop detected!" **0** times as well.
+- So in this setup ORB-SLAM2 stereo closes no loop on MH_01. Which `ComputeSim3` stage rejects the candidates (BoW matches < 20, Sim3 RANSAC, or < 20 inliers after `OptimizeSim3`) is not logged yet, and whether the retrieved candidate pairs are true revisits has not been checked against GT. Not concluded either way.

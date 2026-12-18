@@ -4,6 +4,8 @@
 #   DUMP=1   write loop candidates to OUT_DIR/candidates (needs image loopverify/orbslam2:m2)
 #   VO=1     never apply loops (candidates are only dumped)
 #   VIEWER=0 disable the Pangolin viewer
+#   VOLUME=1 read the sequence from a Docker named volume (copied once from data/),
+#            instead of the Windows bind mount (slow file access on Docker Desktop)
 # Writes CameraTrajectory.txt (TUM format, seconds) and a log to OUT_DIR.
 set -euo pipefail
 # Repository root; on Git Bash use the Windows form (D:/...) for docker -v.
@@ -18,11 +20,24 @@ ENVS=()
 if [ "${DUMP:-0}" = 1 ]; then rm -rf "$REPO/$OUT/candidates"; mkdir -p "$REPO/$OUT/candidates"; ENVS+=(-e LOOPVERIFY_DUMP_DIR=/out/candidates); fi
 [ "${VO:-0}" = 1 ] && ENVS+=(-e LOOPVERIFY_NO_CORRECTION=1)
 [ "${VIEWER:-1}" = 0 ] && ENVS+=(-e LOOPVERIFY_NO_VIEWER=1)
+SEQ_MOUNT="$REPO/data/euroc/machine_hall/$SEQ:/seq:ro"
+if [ "${VOLUME:-0}" = 1 ]; then
+    VOL="loopverify_euroc_$(echo "$SEQ" | tr 'A-Z' 'a-z')"
+    if ! docker volume inspect "$VOL" >/dev/null 2>&1; then
+        docker volume create "$VOL" >/dev/null
+        echo "copying $SEQ into docker volume $VOL ..."
+        MSYS_NO_PATHCONV=1 docker run --rm -v "$REPO/data/euroc/machine_hall/$SEQ:/src:ro" -v "$VOL:/dst" \
+            "$IMAGE" bash -c "cp -a /src/mav0 /dst/ && touch /dst/.complete"
+    fi
+    MSYS_NO_PATHCONV=1 docker run --rm -v "$VOL:/v:ro" "$IMAGE" test -f /v/.complete \
+        || { echo "volume $VOL incomplete; remove it with: docker volume rm $VOL" >&2; exit 1; }
+    SEQ_MOUNT="$VOL:/seq:ro"
+fi
 
 # The Pangolin viewer is left on (upstream example behaviour) and rendered
 # into a virtual X server, so the example code stays unmodified.
 MSYS_NO_PATHCONV=1 docker run --rm "${ENVS[@]}" \
-    -v "$REPO/data/euroc/machine_hall/$SEQ:/seq:ro" \
+    -v "$SEQ_MOUNT" \
     -v "$REPO/$OUT:/out" \
     -w /out "$IMAGE" \
     bash -c "set -o pipefail; xvfb-run -a -s '-screen 0 1280x1024x24' \
