@@ -1,0 +1,31 @@
+# Build environment for ORB-SLAM2 (M0).
+# Base: Ubuntu 18.04, because its apt OpenCV (3.2) is the version ORB-SLAM2's
+# own Dependencies/README say it was tested with. Pinned by digest after the
+# first pull (see env/BUILD_NOTES.md and LOG.md).
+ARG BASE_IMAGE=ubuntu:18.04
+FROM ${BASE_IMAGE}
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake git ca-certificates pkg-config \
+        libopencv-dev libeigen3-dev \
+        libgl1-mesa-dev libglew-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev wayland-protocols \
+        xvfb xauth \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pangolin, pinned tag v0.5 (the generation ORB-SLAM2 was developed against).
+ARG PANGOLIN_REF=v0.5
+RUN git clone https://github.com/stevenlovegrove/Pangolin.git /opt/Pangolin \
+    && cd /opt/Pangolin && git checkout ${PANGOLIN_REF} \
+    && mkdir build && cd build && cmake .. -DCMAKE_BUILD_TYPE=Release \
+    && make -j4 && make install && ldconfig
+
+# ORB-SLAM2, pinned to the last upstream commit.
+ARG ORBSLAM2_COMMIT=f2e6f51cdc8d067655d90a78c06261378e07e8f3
+RUN git clone https://github.com/raulmur/ORB_SLAM2.git /opt/ORB_SLAM2 \
+    && cd /opt/ORB_SLAM2 && git checkout ${ORBSLAM2_COMMIT}
+
+COPY build_orbslam2.sh /opt/build_orbslam2.sh
+RUN bash /opt/build_orbslam2.sh /opt/ORB_SLAM2
+
+WORKDIR /opt/ORB_SLAM2

@@ -1,0 +1,9 @@
+# Large or third-party content: downloaded/cloned by scripts, documented in LOG.md
+data/
+results/
+third_party/ORB_SLAM2/
+third_party/ROVER/
+env/build.log
+__pycache__/
+*.pyc
+.venv/
