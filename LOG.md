@@ -102,6 +102,10 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV5 | ORB-SLAM2 built from a patched source (one `#include` patch) | Compile fix for GCC 7 |
 | DEV6 | M0 smoke test on EuRoC MH_01 instead of a spec dataset | Spec leaves the sequence open; EuRoC is a standard, small stereo sequence with a published ORB-SLAM2 reference (sanity check only) |
 | DEV7 | WildScenes (ROVER Table I) not used (user decision D6) | Not in spec; revisit if needed |
+| DEV8 | M1 spot check counts GT revisit pairs; true/false candidate counts moved to M2 | Candidates only exist once the M2 dumper runs (user decision D8) |
+| DEV9 | Added `src/datasets/` (loaders) | Not in the spec's repository layout |
+| DEV10 | Candidates are dumped from ORB-SLAM2 run in VO mode (loops never applied) | Fixed, reproducible candidate set for all verifiers; spec does not say (M2.1) |
+| DEV11 | ROVER graph, information matrices and solver chosen by me | Not specified in the paper; GTSAM unavailable on Python 3.13 (M2.2) |
 
 ---
 
@@ -182,3 +186,36 @@ Checks:
 - Link on the dataset page: `http://filebrowser.ram-lab.com/share/qEhtb7Cl` ("sensor_data", password published on the page).
 - **The host no longer exists:** `filebrowser.ram-lab.com` returns NXDOMAIN from Google DNS (8.8.8.8); curl: "Could not resolve host". The parent domain `ram-lab.com` still resolves (120.24.170.214). Checked 2026-12-18 ~22:55.
 - Option 2 is therefore not available. Remaining routes: Google Drive after its quota resets, Baidu Wang Pan (link on the dataset page; needs a Baidu account), or emailing the authors.
+- User decision (2026-12-18): retry Google Drive after the quota resets (`scripts/retry_downloads.sh`, first attempt ~9 h after 23:05, then every 3 h for up to 48 h; log in `data/download_retry.log`) and meanwhile start the data-independent M2 work on EuRoC MH_01.
+
+## M2: candidate dumper and ROVER baseline (started 2026-12-18, data-independent part)
+
+### M2.1 Candidate dumper (ORB-SLAM2 patch `env/patches/0002-loopverify-candidate-dump.patch`)
+
+- Off unless `LOOPVERIFY_DUMP_DIR` is set; image `loopverify/orbslam2:m2`.
+- **Dump point:** in `LoopClosing::ComputeSim3`, after Sim3 RANSAC + `OptimizeSim3` (>= 20 inliers) + `SearchByProjection`, *before* ORB-SLAM2's own `nTotalMatches >= 40` test. Every dumped candidate has passed geometric verification up to that last threshold; `passes_gv40` in the table says whether it also passed the last one. This is the "after geometric verification" input ROVER assumes (paper, Alg. 2).
+- **One candidate per keyframe:** ORB-SLAM2 stops at the first DBoW2 candidate whose Sim3 succeeds. Other candidates of the same keyframe are not dumped (but are listed in `attempts.csv`, see below).
+- **Each dump writes:** a row in `candidates.csv` (ids, times, inlier/match counts, measured Sim3 S_cm = loop cam -> current cam) and `traj_<event>.txt`, a snapshot of all non-bad keyframe poses (Twc) at that moment.
+- **`attempts.csv`:** one row per `ComputeSim3` call, with the consistent DBoW2 candidates and whether Sim3 matched. Added after the first MH_01 run dumped zero candidates, to tell "no retrieval" from "retrieval but geometric verification failed".
+- **VO mode (`LOOPVERIFY_NO_CORRECTION=1`):** loops are never applied (`CorrectLoop` skipped), so every candidate is judged against the same uncorrected odometry, and an accepted false loop cannot corrupt later candidates. **Deviation DEV10:** the spec does not say whether candidates come from a SLAM run with or without loop correction; ROVER (online) scores against whatever the current estimate is. VO mode gives a fixed, reproducible candidate set for all verifiers (V0–V3). A later online check (Tier 2 in the spec, if reached) would apply loops.
+- **Viewer off (`LOOPVERIFY_NO_VIEWER=1`)** for headless runs.
+
+### M2.2 ROVER score reimplementation (`src/verifiers/rover.py`, `src/geometry/se3.py`)
+
+Implemented from the paper (Sec. III, Eqs. 3, 5, 6, Alg. 1): add the candidate edge, run PGO, Umeyama-align the optimised positions to the input positions (SE(3) for stereo), score = RMS position difference; PGO failure = reject.
+
+Choices the paper leaves open (**DEV11**):
+- **Graph:** all keyframes in the snapshot, chained in id order with odometry edges whose measurements equal the current relative poses (so without the loop edge the graph is already at its minimum), plus the one candidate loop edge. First keyframe held fixed.
+- **Information matrices:** identity for odometry and loop edges (ROVER does not specify them; ORB-SLAM2's essential graph also uses identity). Rotation and translation are therefore weighted 1 rad : 1 m. This choice affects the scores; it is a parameter for M3/M4, not tuned yet.
+- **Solver:** my own Levenberg–Marquardt on SE(3) with analytic Jacobians (first-order inverse right Jacobian) and sparse normal equations. GTSAM has no wheel for Python 3.13 (`pip`: "No matching distribution found for gtsam"); a first scipy `least_squares` version with finite-difference Jacobians was too slow (80–250 s per candidate on an 80-pose graph). The LM solver gives the same scores (0.8526 vs 0.8525 and 4.4345 vs 4.4338 on the synthetic test) in 60–110 ms.
+- **Convergence:** relative cost decrease < 1e-10, step < 1e-10, or no further descent; at most 100 iterations, otherwise "not converged" = reject.
+
+Tests (`tests/test_se3_rover.py`, `tests/test_dump_io.py`): SE(3) exp/log against scipy, Umeyama, Jacobian against finite differences, PGO leaves a consistent graph unchanged, true loop scores lower than a false loop on a drifting two-lap square, dump write/reload round trip. 21 tests pass.
+
+### M2.3 Candidate table (`src/candidates/dump_io.py`, `scripts/m2_build_table.py`)
+
+One row per dumped candidate: ids, times, matches, `passes_gv40`, path length between the two keyframes along the snapshot trajectory (L, in metres on the estimate: decision from M0 risk 5), ROVER score, and GT label via `src/labels/gt_labeller.py` (nearest GT pose within 20 ms). Config per experiment in `configs/m2/`.
+
+### M2.4 Practical notes
+
+- **Run time:** the M0 run took 25.5 min for a 182 s sequence (median tracking 157 ms/frame; the ORB-SLAM2 paper reports real time). The first VO run with the viewer off was still >10 min, so the viewer is not the cause. Suspected cause: Docker Desktop bind-mount file access from the Windows drive (not verified). `scripts/run_orbslam2_euroc.sh` now has `VOLUME=1`, which copies the sequence into a Docker named volume once. Timing results (E5) must not be taken from this setup either way.
