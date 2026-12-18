@@ -3,7 +3,7 @@ data/
 results/
 third_party/ORB_SLAM2/
 third_party/ROVER/
-env/build.log
+env/*.log
 __pycache__/
 *.pyc
 .venv/

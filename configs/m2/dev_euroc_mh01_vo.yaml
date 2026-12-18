@@ -1,0 +1,17 @@
+# M2 development run (data-independent of the blocked datasets): EuRoC MH_01_easy.
+# EuRoC is NOT repetitive; this only exercises the dumper, ROVER score and labeller.
+experiment: m2_dev_euroc_mh01_vo
+dataset: euroc
+sequence: MH_01_easy
+orbslam2:
+  image: loopverify/orbslam2:m2
+  mode: stereo
+  vo_mode: true          # LOOPVERIFY_NO_CORRECTION=1: candidates dumped, never applied
+  viewer: false
+dump_dir: results/m2_dev/MH_01_easy_vo/candidates
+gt_path: results/m0_smoke/MH_01_easy/groundtruth.tum   # evo_traj euroc -> TUM (IMU body frame)
+# Development tolerance only. Final tolerances are chosen on validation data (D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 30.0}
+rover: {with_scale: false, odo_info: identity, loop_info: identity}
+seed: 0
+out_dir: results/m2_dev/MH_01_easy_vo/table

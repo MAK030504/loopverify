@@ -1,0 +1,181 @@
+diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
+index 6bc09c5..814cba5 100644
+--- a/Examples/Stereo/stereo_euroc.cc
++++ b/Examples/Stereo/stereo_euroc.cc
+@@ -101,7 +101,10 @@ int main(int argc, char **argv)
+     const int nImages = vstrImageLeft.size();
+ 
+     // Create SLAM system. It initializes all system threads and gets ready to process frames.
+-    ORB_SLAM2::System SLAM(argv[1],argv[2],ORB_SLAM2::System::STEREO,true);
++    // loopverify: LOOPVERIFY_NO_VIEWER=1 disables the Pangolin viewer (speed).
++    const char* noViewer = getenv("LOOPVERIFY_NO_VIEWER");
++    const bool bUseViewer = !(noViewer && std::string(noViewer) == "1");
++    ORB_SLAM2::System SLAM(argv[1],argv[2],ORB_SLAM2::System::STEREO,bUseViewer);
+ 
+     // Vector for tracking time statistics
+     vector<float> vTimesTrack;
+diff --git a/include/LoopClosing.h b/include/LoopClosing.h
+index 7eb0416..b8c483f 100644
+--- a/include/LoopClosing.h
++++ b/include/LoopClosing.h
+@@ -144,6 +144,15 @@ protected:
+ 
+ 
+     bool mnFullBAIdx;
++
++    // loopverify: loop-candidate dump (see loopverify LOG.md, M2).
++    // LOOPVERIFY_DUMP_DIR=<dir>   write candidates.csv and traj_<event>.txt there
++    // LOOPVERIFY_NO_CORRECTION=1  never apply a loop (VO mode): candidates are only dumped
++    void DumpCandidate(int nTotalMatches);
++    std::string mDumpDir;
++    bool mbNoCorrection;
++    int mnDumpEvent;
++    int mnLastSim3Inliers;
+ };
+ 
+ } //namespace ORB_SLAM
+diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
+index 5e317dd..8475478 100644
+--- a/src/LoopClosing.cc
++++ b/src/LoopClosing.cc
+@@ -30,6 +30,10 @@
+ 
+ #include<mutex>
+ #include<thread>
++#include<cstdlib>
++#include<fstream>
++#include<iomanip>
++#include<algorithm>
+ 
+ 
+ namespace ORB_SLAM2
+@@ -41,6 +45,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
+     mbStopGBA(false), mpThreadGBA(NULL), mbFixScale(bFixScale), mnFullBAIdx(0)
+ {
+     mnCovisibilityConsistencyTh = 3;
++
++    // loopverify
++    const char* dumpDir = std::getenv("LOOPVERIFY_DUMP_DIR");
++    mDumpDir = dumpDir ? std::string(dumpDir) : std::string();
++    const char* noCorr = std::getenv("LOOPVERIFY_NO_CORRECTION");
++    mbNoCorrection = noCorr && std::string(noCorr) == "1";
++    mnDumpEvent = 0;
++    mnLastSim3Inliers = 0;
++    if(!mDumpDir.empty())
++        std::cout << "loopverify: dumping loop candidates to " << mDumpDir
++                  << (mbNoCorrection ? " (VO mode, loops not applied)" : "") << std::endl;
+ }
+ 
+ void LoopClosing::SetTracker(Tracking *pTracker)
+@@ -70,8 +85,17 @@ void LoopClosing::Run()
+                // In the stereo/RGBD case s=1
+                if(ComputeSim3())
+                {
+-                   // Perform loop fusion and pose graph optimization
+-                   CorrectLoop();
++                   if(mbNoCorrection)
++                   {
++                       // loopverify VO mode: the candidate was dumped but is never applied.
++                       mpMatchedKF->SetErase();
++                       mpCurrentKF->SetErase();
++                   }
++                   else
++                   {
++                       // Perform loop fusion and pose graph optimization
++                       CorrectLoop();
++                   }
+                }
+             }
+         }       
+@@ -329,6 +353,7 @@ bool LoopClosing::ComputeSim3()
+                 if(nInliers>=20)
+                 {
+                     bMatch = true;
++                    mnLastSim3Inliers = nInliers; // loopverify
+                     mpMatchedKF = pKF;
+                     g2o::Sim3 gSmw(Converter::toMatrix3d(pKF->GetRotation()),Converter::toVector3d(pKF->GetTranslation()),1.0);
+                     mg2oScw = gScm*gSmw;
+@@ -341,6 +366,21 @@ bool LoopClosing::ComputeSim3()
+         }
+     }
+ 
++    // loopverify: log every attempt (consistent DBoW2 candidates reaching Sim3 estimation).
++    if(!mDumpDir.empty())
++    {
++        const std::string acsv = mDumpDir + "/attempts.csv";
++        const bool aheader = !std::ifstream(acsv.c_str()).good();
++        std::ofstream af(acsv.c_str(), std::ios::app);
++        af << std::setprecision(17);
++        if(aheader)
++            af << "cur_kf_id,cur_t,n_consistent_candidates,candidate_kf_ids,sim3_match,matched_kf_id\n";
++        af << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << "," << nInitialCandidates << ",";
++        for(int i=0; i<nInitialCandidates; i++)
++            af << (i ? " " : "") << mvpEnoughConsistentCandidates[i]->mnId;
++        af << "," << (bMatch ? 1 : 0) << "," << (bMatch ? (long)mpMatchedKF->mnId : -1L) << "\n";
++    }
++
+     if(!bMatch)
+     {
+         for(int i=0; i<nInitialCandidates; i++)
+@@ -382,6 +422,10 @@ bool LoopClosing::ComputeSim3()
+             nTotalMatches++;
+     }
+ 
++    // loopverify: dump every candidate that got a Sim3, before the >=40 match test.
++    if(!mDumpDir.empty())
++        DumpCandidate(nTotalMatches);
++
+     if(nTotalMatches>=40)
+     {
+         for(int i=0; i<nInitialCandidates; i++)
+@@ -773,4 +817,50 @@ bool LoopClosing::isFinished()
+ }
+ 
+ 
++
++// loopverify: write one candidate row and a snapshot of all keyframe poses.
++void LoopClosing::DumpCandidate(int nTotalMatches)
++{
++    const int ev = mnDumpEvent++;
++
++    // Relative transform current <- loop keyframe estimated by ComputeSim3.
++    g2o::Sim3 gSmw(Converter::toMatrix3d(mpMatchedKF->GetRotation()),
++                   Converter::toVector3d(mpMatchedKF->GetTranslation()), 1.0);
++    g2o::Sim3 gScm = mg2oScw * gSmw.inverse();
++    Eigen::Matrix3d R = gScm.rotation().toRotationMatrix();
++    Eigen::Vector3d t = gScm.translation();
++
++    const std::string csv = mDumpDir + "/candidates.csv";
++    const bool header = !std::ifstream(csv.c_str()).good();
++    std::ofstream f(csv.c_str(), std::ios::app);
++    f << std::setprecision(17);
++    if(header)
++        f << "event,cur_kf_id,cur_t,loop_kf_id,loop_t,n_sim3_inliers,n_total_matches,"
++             "s,r00,r01,r02,r10,r11,r12,r20,r21,r22,t0,t1,t2\n";
++    f << ev << "," << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << ","
++      << mpMatchedKF->mnId << "," << mpMatchedKF->mTimeStamp << ","
++      << mnLastSim3Inliers << "," << nTotalMatches << "," << gScm.scale();
++    for(int r=0; r<3; r++) for(int c=0; c<3; c++) f << "," << R(r,c);
++    f << "," << t(0) << "," << t(1) << "," << t(2) << "\n";
++
++    // Snapshot: every non-bad keyframe, camera-to-world pose, sorted by id.
++    std::vector<KeyFrame*> vpKFs = mpMap->GetAllKeyFrames();
++    std::sort(vpKFs.begin(), vpKFs.end(), KeyFrame::lId);
++    std::ostringstream name;
++    name << mDumpDir << "/traj_" << std::setw(5) << std::setfill('0') << ev << ".txt";
++    std::ofstream g(name.str().c_str());
++    g << std::setprecision(17) << "# kf_id t tx ty tz qx qy qz qw (Twc, camera-to-world)\n";
++    for(size_t i=0; i<vpKFs.size(); i++)
++    {
++        KeyFrame* pKF = vpKFs[i];
++        if(pKF->isBad())
++            continue;
++        cv::Mat Twc = pKF->GetPoseInverse();
++        std::vector<float> q = Converter::toQuaternion(Twc.rowRange(0,3).colRange(0,3));
++        g << pKF->mnId << " " << pKF->mTimeStamp << " " << Twc.at<float>(0,3) << " "
++          << Twc.at<float>(1,3) << " " << Twc.at<float>(2,3) << " "
++          << q[0] << " " << q[1] << " " << q[2] << " " << q[3] << "\n";
++    }
++}
++
+ } //namespace ORB_SLAM
