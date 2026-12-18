@@ -176,3 +176,9 @@ Checks:
 - Sensitivity: counts grow by about 2–2.5× from d = 1 m to 2 m and from 2 m to 3 m. So the tolerance choice (D4) will strongly affect recall figures. It must be fixed on validation data before any test numbers are produced.
 
 **Not done in M1 (moved to M2, DEV8):** true/false counts for actual DBoW2 candidates. Warehouse GT revisits (would settle the "no revisits" question, M0.4-3) are blocked by the download.
+
+### M1.7 Escalator via the FusionPortable Hong Kong server (user chose option 2, 2026-12-18)
+
+- Link on the dataset page: `http://filebrowser.ram-lab.com/share/qEhtb7Cl` ("sensor_data", password published on the page).
+- **The host no longer exists:** `filebrowser.ram-lab.com` returns NXDOMAIN from Google DNS (8.8.8.8); curl: "Could not resolve host". The parent domain `ram-lab.com` still resolves (120.24.170.214). Checked 2026-12-18 ~22:55.
+- Option 2 is therefore not available. Remaining routes: Google Drive after its quota resets, Baidu Wang Pan (link on the dataset page; needs a Baidu account), or emailing the authors.
