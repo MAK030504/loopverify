@@ -102,3 +102,77 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV5 | ORB-SLAM2 built from a patched source (one `#include` patch) | Compile fix for GCC 7 |
 | DEV6 | M0 smoke test on EuRoC MH_01 instead of a spec dataset | Spec leaves the sequence open; EuRoC is a standard, small stereo sequence with a published ORB-SLAM2 reference (sanity check only) |
 | DEV7 | WildScenes (ROVER Table I) not used (user decision D6) | Not in spec; revisit if needed |
+
+---
+
+## M1: data, loaders, ground-truth loop labeller (started 2026-12-18)
+
+### M1.1 Escalator sequence check (decision D3)
+
+- GT trajectory `20220216_escalator_day.txt` from the FusionPortable Google Drive (`groundtruth/traj/`, file id `1pAm7y_uIRrkSDdg1ryqAr_a9N0SOLW2P`, 753 KB, sha256 `61e22d47...81a8939`). Format: TUM (`t x y z qx qy qz qw`), 7137 poses at 10 Hz. How the GT was generated is not stated on the dataset page.
+- Analysis (`.venv` numpy, inline script; to be moved into `src/labels/` tests): duration 713.6 s, path 636.4 m. Height plateaus at z ≈ −14.5, −10, −5, 0 m (5 m spacing; 14.7 %, 23.2 %, 23.5 %, 11.5 % of time in those 1 m bins). Level sequence: bottom (0–20 s), top (92–113 s), bottom (315–368 s), top (541–570 s), bottom (675–714 s).
+- **Outcome: consistent with ROVER's "traversed four levels ... for two rounds".** This confirms D3 as far as the GT can. ROVER does not name the sequence, so this is consistency, not proof.
+- Sensor bag: `sensor_data/handheld/20220216_escalator_day.bag.7z`, **35 GB compressed** (Drive file id `1a9s7fTWa9hOu-dwKWlH57vC1ZC0tbl5v`). Uncompressed size unknown. Licence: none stated on the FusionPortable page.
+
+### M1.2 Warehouse (CSE) sizes
+
+Google Drive folder `warehouse/` (id `1uiIp7L6fVTNm-ZbTHG74FncKkVVvXens`): six bags of **73–75 GB each** (static robot1 74 GB, robot2 74 GB, robot3 73 GB; dynamic robot1 75 GB; others not checked), plus `warehouse_pointcloud.ply`. The bags contain uncompressed 1280×720 stereo depth at 30 Hz, which is likely most of the size.
+
+### M1.3 Decisions by the user (2026-12-18)
+
+| # | Question | Decision |
+|---|---|---|
+| D7 | How much data to download | `static_warehouse_robot1` (74 GB) + `20220216_escalator_day` (35 GB 7z), **one at a time**: download, extract only stereo images + GT into a compact format, delete the bag. Validation/test splits are decided later. |
+| D8 | What the M1 labeller is spot-checked on | **GT revisit pairs** (pairs of poses from GT alone), with counts per tolerance. Real true/false *candidate* counts move to M2, where the dumper produces candidates. **Deviation DEV8** from the M1 criterion wording ("counts of true and false candidates"). |
+
+### M1.4 Downloads: blocked by Google Drive quota
+
+- Escalator `.bag.7z` (35 GB) and Warehouse `static_warehouse_robot1.bag` (79,763,049,204 bytes): full downloads return Drive's page **"Quota exceeded. Too many users have viewed or downloaded this file recently."** (2026-12-18 ~22:36).
+- A 512-byte *range* request to the Warehouse file did succeed (`#ROSBAG V2.0` header), so the file is intact and reachable. **I did not use range requests to pull the whole file**, because that would get around Drive's quota rather than respect it.
+- `scripts/fetch_gdrive.sh` (resumable; refuses to save an HTML page as data) is ready to run when the quota allows.
+- No 7-Zip on the host; the escalator archive will be unpacked in a Docker container (`p7zip-full`) rather than installing software on Windows.
+- **Open (user):** how to obtain the bags. See the M1 report.
+
+### M1.5 Code
+
+| File | Purpose |
+|---|---|
+| `src/datasets/trajectory.py` | `Trajectory` (validated: increasing time, unit quaternions), TUM load/save, path length, time subsampling |
+| `src/datasets/rosbag_extract.py` | ROS1 bag → EuRoC/ASL layout (`cam0/`, `cam1/`, `times.txt`, `groundtruth.tum`, `extract_info.yaml`) for ORB-SLAM2's stereo example. Pairs left/right by header stamp (≤ 1 ms); topics come from a dataset config; fails if a topic is missing. Uses `rosbags==0.11.11` (pure Python, no ROS install). |
+| `src/labels/gt_labeller.py` | GT labels: a pair is a true revisit if ‖Δp‖ ≤ d, rotation angle ≤ θ, and time gap ≥ g. `label_pairs` (candidates, M2+), `revisit_pairs` (all GT pairs), `revisit_segments` |
+| `scripts/m1_spotcheck_labels.py` + `configs/m1/spotcheck_escalator_gt.yaml` | The spot check below |
+| `configs/datasets/cse_static_warehouse_robot1.yaml` | Bag path, Drive id, topics from the CSE README |
+| `tests/test_labeller.py`, `tests/test_rosbag_extract.py` | 10 tests. Edge cases: zero tolerances, swapped indices, empty input, quaternion sign, 180° heading, temporal adjacency, missing topic, unpaired stereo frames. The extractor is tested on a **synthetic** ROS1 bag with CSE topic names, because no real bag is available yet. |
+
+Deviation **DEV9:** added `src/datasets/` (loaders), which the spec's repository layout does not list.
+
+Labeller notes:
+- The rotation angle is 2·acos|q_a·q_b|, so it does not depend on quaternion sign. Checked against `scipy.spatial.transform` (see below).
+- Tolerances apply to the GT frame as provided. FusionPortable's page does not say which body frame its GT trajectory is in. A rigid lever arm between that frame and the camera changes translation errors under rotation, by up to (lever arm × rotation). To revisit when labelling ORB-SLAM2 keyframes in M2.
+
+`pytest`: **10 passed** (`pytest==9.2.0`, Python 3.13.1).
+
+### M1.6 Spot check: Escalator GT revisit pairs (decision D8)
+
+Run: `python scripts/m1_spotcheck_labels.py configs/m1/spotcheck_escalator_gt.yaml` → `results/m1_spotcheck/escalator_gt/` (config copy, `counts.csv`, per-tolerance pair lists, `segments.csv`, `cross_floor_pairs.csv`, `summary.yaml`, `spotcheck.png`).
+
+Setup: GT subsampled to 1 Hz (674 poses) as a stand-in for keyframes; minimum time gap 30 s. These are not ROVER's tolerances, which are unknown.
+
+Number of GT revisit pairs (i < j) per tolerance:
+
+| d \ θ | 15° | 30° | 45° | 180° (position only) |
+|---|---|---|---|---|
+| 1 m | 524 | 651 | 685 | 903 |
+| 2 m | 1067 | 1314 | 1419 | 2124 |
+| 3 m | 1836 | 2272 | 2443 | 4116 |
+| 5 m | 4952 | 6058 | 6430 | 14504 |
+
+Checks:
+- At 2 m / 30°, revisits occur in five time episodes: one isolated pair at 181 s; all others in 350–713 s, which is the second round. That fits the trajectory: round 2 retraces round 1.
+- Max error of labelled pairs (2 m / 30°): 1.9995 m, 29.94°, inside tolerance.
+- Independent recount with `scipy` rotations: **1314**, identical to the labeller.
+- Four random true pairs and four random cross-floor pairs were printed and checked by hand (e.g. true: d = 0.17 m, 0.2°; cross-floor: dz = 4.9–10.2 m).
+- **Cross-floor aliasing pairs** (horizontal ≤ 2 m, vertical ≥ 3 m, gap ≥ 30 s): **8071**, about 6× the true pairs at 2 m / 30°. That is quantitative support for the repetitive multi-floor premise. They lie along the escalator corridors (figure, right).
+- Sensitivity: counts grow by about 2–2.5× from d = 1 m to 2 m and from 2 m to 3 m. So the tolerance choice (D4) will strongly affect recall figures. It must be fixed on validation data before any test numbers are produced.
+
+**Not done in M1 (moved to M2, DEV8):** true/false counts for actual DBoW2 candidates. Warehouse GT revisits (would settle the "no revisits" question, M0.4-3) are blocked by the download.
