@@ -4,7 +4,10 @@ Uncertainty-aware loop-closure verification for visual graph SLAM in repetitive 
 Research project; the specification is `Project_Specification_Uncertainty_Aware_Loop_Closure.pdf` (Draft v1).
 Progress, decisions, deviations and [VERIFY] outcomes are in [LOG.md](LOG.md).
 
-Status: M0 (environment and verification of unknowns).
+Status: M0 done; M1 partly done (datasets blocked by Google Drive quota); M2 in progress.
+See [LOG.md](LOG.md) for every decision, deviation and result.
+
+Tests: `python -m pytest` (from the repo root, with the pinned packages in `env/requirements.lock.txt`).
 
 ## Reproduce M0
 
@@ -16,3 +19,8 @@ Status: M0 (environment and verification of unknowns).
 3. Run: `bash scripts/run_orbslam2_euroc.sh` (see env/BUILD_NOTES.md).
 
 Third-party code (`third_party/`) is cloned at the commits recorded in LOG.md, not committed.
+
+## Licence
+
+GPL-3.0 (see [LICENSE](LICENSE)), because `env/patches/` modifies ORB-SLAM2, which is GPL-3.0.
+Datasets are not included and keep their own licences (see LOG.md).
