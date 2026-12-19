@@ -354,3 +354,7 @@ Limitation: the control keyframes are only centimetres apart, so it checks corre
 
 **Incident: M0 smoke-test trajectory overwritten.** The first MH_01 run of the new dumper used `scripts/run_orbslam2_euroc.sh` without an output folder, and its default is `results/m0_smoke/MH_01_easy`, so the M0 `CameraTrajectory.txt` and `orbslam2.log` were overwritten (the M0 ATE result `ape_se3.zip` and `groundtruth.tum` were not). The `loopverify/orbslam2:m0` tag no longer exists (replaced by later rebuilds). Regenerated with `loopverify/orbslam2:m2` and no `LOOPVERIFY_*` variables, which runs only stock code paths: **ATE RMSE 0.0385 m** (M0: 0.039 m; threads make runs nondeterministic), 0 loops detected, saved as `ape_se3_rerun.zip`. The script now refuses `DUMP=1` or `VO=1` without an explicit output folder, and defaults to the m2 image.
 - Build command for the image (missing from the notes): `docker build -f env/Dockerfile.orbslam2 --build-arg BASE_IMAGE=ubuntu:18.04@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98 -t loopverify/orbslam2:m2 env`.
+
+### M2.10 ROVER iteration limit check (2026-12-19)
+
+`scripts/m2_check_rover_iterations.py`: the 43 Warehouse candidates whose PGO did not converge in 100 iterations, re-scored with 1,000. Result: 34 converge (iterations median 127), all with scores >= 2.41 (median 11.6), so all are still rejected at tau = 0.5; 9 still do not converge. **The 100-iteration limit changes no decision on Warehouse robot1.** The limit stays a config value (`rover.max_iter`).
