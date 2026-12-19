@@ -1,8 +1,8 @@
 """M5 / E2: tune V1/V2 on the validation set (Warehouse), evaluate all variants on the test set.
 
 Usage: python scripts/m5_e2_variants.py configs/m5/e2.yaml
-Outputs (out_dir): tuning.yaml, metrics.csv, pr_curves.csv (primary tolerance), summary.yaml,
-config.yaml. Figure: scripts/m5_plot_e2.py.
+Outputs (out_dir): tuning.yaml, metrics.csv, pr_curves.csv (primary tolerance), gamma_sweep.csv
+(V1/V2 over a fixed gamma grid, D14), summary.yaml, config.yaml. Figure: scripts/m5_plot_e2.py.
 
 Candidate sets on the test sequence (as in E1): retrieval_posed (PnP pose with >= min_inliers:
 what a verifier receives) and retrieval_all (candidates without a pose are rejected).
@@ -136,6 +136,23 @@ def main(cfg_path: str) -> None:
                             thr, pr, rc = precision_recall_curve(cc, yy)
                             curves += [dict(label=lname, variant=var, threshold=t, precision=a, recall=b)
                                        for t, a, b in zip(thr, pr, rc)]
+    # gamma sweep (D14): precision/recall of V1/V2 over a fixed grid, posed set, primary tolerance
+    sweep = []
+    y = ((T["gt_dist"] <= prim["dist_tol_m"]) & (T["gt_angle"] <= prim["angle_tol_deg"]) & long_gap).astype(int)
+    for lname, keep in (("place", T["posed"] & T["gt_matched"]),
+                        ("place_revisit", T["posed"] & T["gt_matched"] & long_gap)):
+        for var in models:
+            for g in cfg["gamma_grid"]:
+                r = at_threshold(conf[var][keep], y[keep], -float(g))
+                sweep.append(dict(label=lname, variant=var, gamma=g, tp=r["tp"], fp=r["fp"],
+                                  precision=r["precision"], recall=r["recall"]))
+        r = at_threshold(conf["V0"][keep], y[keep], -tau0)
+        sweep.append(dict(label=lname, variant="V0", gamma="", tp=r["tp"], fp=r["fp"],
+                          precision=r["precision"], recall=r["recall"]))
+    with open(out / "gamma_sweep.csv", "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(sweep[0]), lineterminator="\n")
+        w.writeheader()
+        w.writerows(sweep)
     # where the test candidates sit relative to the validation range
     tp_mask = T["posed"] & T["gt_matched"] & long_gap & (T["gt_dist"] <= prim["dist_tol_m"]) \
         & (T["gt_angle"] <= prim["angle_tol_deg"])

@@ -35,11 +35,17 @@ def main(cfg_path: str) -> None:
     snap = None
     for snap in replay_snapshots(ROOT / cfg["dump_dir"]):
         pass
+    fit_trajectory(snap.X, snap.kf_t, cfg, out)
+
+
+def fit_trajectory(X_all: np.ndarray, kf_t: np.ndarray, cfg: dict, out: Path) -> dict:
+    """Fit the drift models for keyframe poses X_all at times kf_t; write bins.csv and fit.yaml."""
+    out.mkdir(parents=True, exist_ok=True)
     gt = load_tum(ROOT / cfg["gt_path"])
     C = GT_TO_CAMERA[cfg.get("gt_to_camera")]
-    idx = [gt_at(gt, t, float(cfg["gt_max_dt_s"])) for t in snap.kf_t]
+    idx = [gt_at(gt, t, float(cfg["gt_max_dt_s"])) for t in kf_t]
     keep = np.array([k is not None for k in idx])
-    X = snap.X[keep]
+    X = X_all[keep]
     gi = np.array([k for k in idx if k is not None])
     G = from_pq(gt.p[gi], gt.q[gi]) @ C
     Lp = path_length(X[:, :3, 3])
@@ -70,6 +76,7 @@ def main(cfg_path: str) -> None:
             w.writerow([f"{a:.6g}", f"{b:.6g}", f"{c:.6g}", d, int(u)])
     (out / "fit.yaml").write_text(yaml.safe_dump(res, sort_keys=False), newline="\n")
     print(yaml.safe_dump(res, sort_keys=False))
+    return res
 
 
 if __name__ == "__main__":

@@ -24,3 +24,4 @@ primary_tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0}
 tolerance_grid: {dist_tol_m: [1.0, 2.0, 3.0, 5.0], angle_tol_deg: [15.0, 30.0, 45.0]}
 seed: 0   # nothing random
 out_dir: results/m5/e2
+gamma_grid: [0, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64]   # D14: reporting sweep only, nothing is chosen from it

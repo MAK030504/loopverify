@@ -1,0 +1,19 @@
+# M5 / E3: drift stress test (D15). At each noise level the odometry of both sequences is perturbed;
+# the drift model and gamma are refitted on noisy Warehouse (validation) and E2 is repeated on noisy Escalator (test).
+experiment: m5_e3
+levels_k_m_per_sqrt_m: [0.0, 0.01, 0.02, 0.05]
+rotation_k_divisor_m: 100.0   # sigma_r = (k / 100 m) sqrt(d) rad (DEV17)
+seed: 20261220                # noise seed; per step it is combined with (level index, keyframe pair)
+workers: 6
+rover: {with_scale: false, max_iter: 100}
+min_inliers: 6
+drift_config: configs/m4/drift_warehouse.yaml   # same fitting settings as M4
+e2_config: configs/m5/e2.yaml                   # same variants, tau, margin, labels as E2
+datasets:
+  warehouse_robot1:
+    dump_dir: results/m2/warehouse_robot1_vo/candidates
+    retrieval_table: results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv
+  escalator:
+    dump_dir: results/m2/escalator_vo/candidates
+    retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+out_dir: results/m5/e3

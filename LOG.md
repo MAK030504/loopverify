@@ -111,6 +111,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV14 | Escalator stereo pairs matched with a 25 ms tolerance (Warehouse: 1 ms) | Left/right stamps jitter by up to 25 ms although frames are matched one-to-one (M1.9); 1 ms drops 18 % of frames and leaves gaps up to 8.2 s |
 | DEV15 | V2a is a power law a·L^b with a free exponent, fitted to per-bin RMS drift in log space | Spec says only "fit sigma(L)"; the free exponent lets the data choose between the sqrt (V1) and linear assumptions (M4.2) |
 | DEV16 | V3's Sigma_ij is built from V2a translation and rotation drift models, isotropic blocks with per-axis variance sigma^2/3 | Spec gives V3 a full 6x6 Sigma_ij "from V2" but V2a only gives scalar position drift; rotation drift is fitted the same way; isotropy is an assumption (M4.3) |
+| DEV17 | E3 rotation noise σ_r = (k / 100 m)·√d rad per keyframe step | ROVER does not state its noise model (V12); this keeps rotation-induced and translation drift of similar size (M5.4) |
 
 ---
 
@@ -527,3 +528,31 @@ User go-ahead for M5 on 2026-12-20, with the proposed tuning protocol (D13): τ_
 - **The tuned operating points do not transfer: negative result.** Warehouse's wrong constraints are all far off (converged scores ≥ 2.41), so the "largest γ with no wrong acceptance" is huge. On Escalator the V1/V2 thresholds then accept nearly everything: all 980 true loops, but also 108 of 109 false ones (precision 0.90). V0 at τ0 = 0.5 accepts 201 true and 0 false. **With this validation set, V1/V2 are worse than V0 at the operating point**, because the validation set has no hard negatives (no near-threshold false loop) to bound γ. This was not retuned on Escalator (test set).
 - **V3 fails on this test set.** With Σ from the Warehouse drift model (σ ≈ 0.33 m at the median true-loop path length of 179 m) and actual Escalator drift of metres (ATE 4.17 m, escalator stall), every true loop's residual is far outside the χ² gate: 0 accepted at p = 0.99, so V2+V3 accepts nothing. Its ranking is also worse than V0's (AP 93.65 vs 99.93). This is the risk noted in M4.2 (σ fitted on Warehouse is far below the Escalator drift).
 - True loops on the test set: estimated path length 54–236 m (median 179 m); median ROVER score 1.09; σ1 = 0.15 m and σ2 = 0.33 m at the median L.
+
+### M5.4 Decisions D14 and D15 (2026-12-20)
+
+- **D14 (operating point):** the γ tuned on Warehouse stays the official result (negative at the operating point, M5.3). Add a γ sweep on a fixed grid so the whole trade-off is visible. Nothing is retuned on the test set.
+- **D15 (E3 design), user-approved:** every keyframe-to-keyframe odometry step U_k = X_k⁻¹X_{k+1} of each replayed snapshot is perturbed, U'_k = U_k·Exp(ξ_k), with ξ_k ~ N(0, diag(σ_t² I, σ_r² I)), σ_t = k·√d_k (d_k = step length), at k ∈ {0, 0.01, 0.02, 0.05} m/√m. The noise is seeded by (level, keyframe pair), so every snapshot sees the same noise on the same step. At each level: refit the drift model and γ on noisy Warehouse, re-score ROVER and the residuals on noisy Escalator, repeat E2. The loop measurement (PnP) and GT labels are unchanged.
+- **Choice within D15 (mine, logged as DEV17):** rotation noise σ_r = (k / 100 m)·√d_k rad. With the same k in rad/√m, rotation would dominate position drift through the lever arm (≈ 6 m at 180 m for k = 0.05); with k/100 m both contribute drift of similar size (≈ 1 m and ≈ 0.6 m at 180 m for k = 0.05). If a keyframe between two others is culled, the new step gets a new draw, so noise is consistent only for steps that persist.
+
+### M5.5 γ sweep on Escalator (reporting only, D14)
+
+`results/m5/e2/gamma_sweep.csv` (posed candidates, 2 m / 30°). **Read off the test set: no parameter is set from it.** Under place_revisit (980 true / 109 false):
+
+| γ | V1 TP / FP | V2 TP / FP |
+|---|---|---|
+| 0 (= V0) | 201 / 0 | 201 / 0 |
+| 1 | 209 / 0 | 222 / 0 |
+| 2 | 222 / 0 | **826 / 0** |
+| 4 | **710 / 0** | 973 / 2 |
+| 8 | 974 / 2 | 980 / 17 |
+| 16 | 979 / 39 | 980 / 107 |
+| 38.5 / 61.8 (tuned) | 980 / 108 | 980 / 108 |
+
+So an operating point exists on this test set where V2 recovers 84 % of true loops (V1 72 %) with no false loop, against 20.5 % for V0; the Warehouse-tuned γ is about 10–20× past it. Under the place label the 13 same-pass matches are accepted at every γ (they have the lowest scores), so precision there tops out at 0.985.
+
+### M5.6 E3 implementation
+
+- `src/synthetic/odometry_noise.py` (4 tests: zero noise is the identity; deterministic; steps shared between snapshots get the same noise; endpoint drift std matches k·√L within 15 %).
+- `scripts/m5_e3_noise.py configs/m5/e3.yaml [k ...]` → `results/m5/e3/k_<k>/` and `e3_summary.csv`. Per level it writes noisy copies of both M2 tables (path length, ROVER score) and the residuals, refits the drift model on the noisy final Warehouse trajectory (`scripts/m4_fit_drift.py`, now with a reusable `fit_trajectory`), and runs the unchanged E2 script with γ retuned on noisy Warehouse. Seed 20261220·100 + level index.
+- **Check, k = 0:** reproduces E2 exactly (all AP, MR and operating-point counts; drift fit identical; γ equal to 9 significant digits, from the text round trip). 8 + 15 min.
