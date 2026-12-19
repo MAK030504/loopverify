@@ -461,3 +461,7 @@ Our Escalator numbers come out **above** the paper's under `place_revisit` (AP 9
 6. **Warehouse** cannot be compared: the paper's positives contradict its "no revisits" statement, and we have none.
 
 What does carry over: ROVER separates revisits from false loops well (`place_revisit`, posed candidates: AP 96.55–99.93 over the tolerance grid, above the inlier-count reference at every grid point; under `place` it is below it, 94.24 vs 96.08, because of the same-pass matches), rejects every cross-floor false candidate, and its fixed τ = 0.5 loses most true loops when the odometry drifts. That last point is the hypothesis the remaining milestones test.
+
+### M3.5 Decision D12: validation/test split (2026-12-20)
+
+User decision, replacing D10 (round 1 of Escalator has no true loops, M3.1): **fit and tune everything on Warehouse robot1; Escalator `20220216_escalator_day` is the test set and is not used for any fitting or tuning.** The drift model needs only odometry and GT, not loops, so Warehouse can provide it. Known risk, to be reported as it comes out: Warehouse has no escalator-style odometry stall, so a model fitted there may underestimate the drift on Escalator. The E1 threshold observation (M3.3, τ ≈ 1.16) was read off Escalator and must not be used to set any parameter.
