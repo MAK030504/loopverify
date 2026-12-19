@@ -1,0 +1,22 @@
+# FusionPortable v1, handheld, 20220216_escalator_day (decision D3).
+# Topics and counts read from the bag itself on 2026-12-20 (rosbags 0.11.11):
+#   /stereo/frame_left/image_raw/compressed   sensor_msgs/CompressedImage  14278 msgs
+#   /stereo/frame_right/image_raw/compressed  sensor_msgs/CompressedImage  14278 msgs
+#   bag duration 714.0 s; no GT topic in the bag.
+# GT is the separate file data/fusionportable/groundtruth/traj/20220216_escalator_day.txt (LOG M1.1).
+dataset: fusionportable_v1
+sequence: 20220216_escalator_day
+bag: data/fusionportable/raw/20220216_escalator_day/20220216_escalator_day.bag
+archive_gdrive_file_id: 1a9s7fTWa9hOu-dwKWlH57vC1ZC0tbl5v
+archive_size_bytes: 37331708017
+size_bytes: 121799125463
+topics:
+  left: /stereo/frame_left/image_raw/compressed
+  right: /stereo/frame_right/image_raw/compressed
+  gt: null
+gt_file: data/fusionportable/groundtruth/traj/20220216_escalator_day.txt
+gt_sha256: 61e22d4793050d68bd7615fa1ff59b4bf2b0ce86a3b80e92aea9d522181a8939
+# Half the 50 ms frame period. Header seq numbers are continuous on both cameras (right = left - 2),
+# and nearest-stamp pairing equals index pairing for all 14278 frames; stamps jitter by up to ~25 ms
+# (|offset| <= 1 ms for only 11642 pairs). Whether exposures are hardware-synchronised is NOT verified (LOG M1.9).
+pair_tol_ns: 25000000

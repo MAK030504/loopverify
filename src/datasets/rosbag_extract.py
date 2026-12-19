@@ -3,7 +3,8 @@ EuRoC/ASL layout that ORB-SLAM2's stereo example reads:
 
     OUT/cam0/data/<t_ns>.png, OUT/cam1/data/<t_ns>.png
     OUT/times.txt            one t_ns per line (stereo pairs only)
-    OUT/groundtruth.tum      TUM trajectory from the GT topic
+    OUT/groundtruth.tum      TUM trajectory from the GT topic (omitted when gt is None,
+                             e.g. FusionPortable, whose GT is a separate file)
     OUT/extract_info.yaml    bag path, topics, counts, pairing tolerance
 
 Topic names come from the dataset config, never from guesses.
@@ -64,16 +65,17 @@ def _pose_of(msg, msgtype: str):
     return [p.x, p.y, p.z], [o.x, o.y, o.z, o.w]
 
 
-def extract(bag: Path, out: Path, left: str, right: str, gt: str, pair_tol_ns: int = 1_000_000,
+def extract(bag: Path, out: Path, left: str, right: str, gt: str | None, pair_tol_ns: int = 1_000_000,
             ext: str | None = None) -> dict:
     out = Path(out)
     (out / "cam0" / "data").mkdir(parents=True, exist_ok=True)
     (out / "cam1" / "data").mkdir(parents=True, exist_ok=True)
     lefts, rights, gt_rows, types = {}, {}, [], {}
     with Reader(bag) as reader:
-        conns = [c for c in reader.connections if c.topic in (left, right, gt)]
+        wanted = {left, right} | ({gt} if gt else set())
+        conns = [c for c in reader.connections if c.topic in wanted]
         found = {c.topic for c in conns}
-        missing = {left, right, gt} - found
+        missing = wanted - found
         if missing:
             avail = sorted({c.topic for c in reader.connections})
             raise KeyError(f"topics not in bag: {sorted(missing)}; available: {avail}")
@@ -120,7 +122,8 @@ def extract(bag: Path, out: Path, left: str, right: str, gt: str, pair_tol_ns: i
         # Drop exact duplicate stamps (keep first) so the trajectory is strictly increasing.
         _, first = np.unique(gt_arr[:, 0], return_index=True)
         gt_arr = gt_arr[np.sort(first)]
-    savetxt_lf(out / "groundtruth.tum", gt_arr, fmt="%.9f")
+    if gt:
+        savetxt_lf(out / "groundtruth.tum", gt_arr, fmt="%.9f")
     info = {
         "bag": str(bag), "topics": {"left": left, "right": right, "gt": gt},
         "msgtypes": types, "pair_tol_ns": pair_tol_ns,
@@ -138,7 +141,7 @@ def main():
     args = ap.parse_args()
     cfg = yaml.safe_load(Path(args.config).read_text())
     info = extract(Path(cfg["bag"]), Path(args.out), cfg["topics"]["left"], cfg["topics"]["right"],
-                   cfg["topics"]["gt"], int(cfg.get("pair_tol_ns", 1_000_000)))
+                   cfg["topics"].get("gt"), int(cfg.get("pair_tol_ns", 1_000_000)))
     print(yaml.safe_dump(info, sort_keys=False))
 
 

@@ -80,3 +80,10 @@ def test_text_outputs_use_lf(bag, tmp_path):
 def test_missing_topic_raises(bag, tmp_path):
     with pytest.raises(KeyError, match="not in bag"):
         extract(bag, tmp_path / "o", "/nope", "/carter/rgb_right/compressed", "/carter/gt_pose")
+
+
+def test_extract_without_gt_topic(bag, tmp_path):
+    out = tmp_path / "o"
+    info = extract(bag, out, "/carter/rgb_left/compressed", "/carter/rgb_right/compressed", None)
+    assert info["n_pairs"] > 0 and info["n_gt"] == 0
+    assert not (out / "groundtruth.tum").exists()

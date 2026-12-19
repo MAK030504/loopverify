@@ -1,0 +1,103 @@
+%YAML:1.0
+# ORB-SLAM2 stereo settings for FusionPortable v1 frame cameras (FLIR BFS-U3, 1024x768),
+# sequence 20220216_escalator_day.
+#
+# Source: FusionPortable calibration 20220209_calib (the latest calibration before 2022-02-16),
+#   Google Drive folder calibration_files/20220209_calib/calib/:
+#   frame_cam00.yaml (left)  file id 1T6GocQCMGgohRsd36sjmDptGXPZcV4aD  sha256 3a9a727c5b00238ecc92aec3c7914c321b975658f4d4199baf5a6bea95fad912
+#   frame_cam01.yaml (right) file id 1C19GT1IvOu8cwsJ_NUa7SyWS77aOgb5p  sha256 0c3219011a8c6df3e67916eb99030fb426d0430f6412b7eaca431fd8665d2814
+# Copied into data/fusionportable/calibration/20220209_calib/.
+#
+# Mapping (values copied, not refitted):
+#   LEFT/RIGHT.K, .D, .R, .P  <- camera_matrix, distortion_coefficients (plumb_bob k1 k2 p1 p2, k3 = 0),
+#                                rectification_matrix, projection_matrix
+#   Camera.fx/fy/cx/cy        <- the shared rectified projection matrix P (fx = fy = 604.799866)
+#   Camera.bf                 <- -P_right[0,3] = 96.5739136 (baseline 0.15968 m, matches |translation_stereo|)
+#   Camera.k1..p2 = 0         because ORB-SLAM2 rectifies with the maps above before tracking
+#   Camera.RGB: 0             images are JPEGs decoded by cv::imread, which returns BGR
+#   Camera.fps: 20            14278 frames over 714 s in the bag
+#   ThDepth 35 and the ORB extractor values are kept from ORB-SLAM2's EuRoC.yaml (not tuned).
+
+Camera.fx: 604.799866
+Camera.fy: 604.799866
+Camera.cx: 514.155396
+Camera.cy: 391.754669
+
+Camera.k1: 0.0
+Camera.k2: 0.0
+Camera.p1: 0.0
+Camera.p2: 0.0
+
+Camera.width: 1024
+Camera.height: 768
+
+Camera.fps: 20.0
+
+Camera.bf: 96.5739136
+
+Camera.RGB: 0
+
+ThDepth: 35
+
+LEFT.height: 768
+LEFT.width: 1024
+LEFT.D: !!opencv-matrix
+   rows: 1
+   cols: 5
+   dt: d
+   data: [-9.19851288e-02, 8.66983905e-02, 2.48622790e-04, 7.21565739e-04, 0.0]
+LEFT.K: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [6.05128601e+02, 0.0, 5.20453430e+02, 0.0, 6.04974060e+02, 3.93878479e+02, 0.0, 0.0, 1.0]
+LEFT.R: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [9.99833524e-01, -1.62732340e-02, 8.25512875e-03, 1.63186900e-02, 9.99851882e-01, -5.46946190e-03, -8.16490036e-03, 5.60326409e-03, 9.99950945e-01]
+LEFT.P: !!opencv-matrix
+   rows: 3
+   cols: 4
+   dt: d
+   data: [6.04799866e+02, 0.0, 5.14155396e+02, 0.0, 0.0, 6.04799866e+02, 3.91754669e+02, 0.0, 0.0, 0.0, 1.0, 0.0]
+
+RIGHT.height: 768
+RIGHT.width: 1024
+RIGHT.D: !!opencv-matrix
+   rows: 1
+   cols: 5
+   dt: d
+   data: [-9.58003029e-02, 8.74120295e-02, 2.08094658e-04, -1.08567670e-04, 0.0]
+RIGHT.K: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [6.04964966e+02, 0.0, 5.16844666e+02, 0.0, 6.04625610e+02, 3.88209320e+02, 0.0, 0.0, 1.0]
+RIGHT.R: !!opencv-matrix
+   rows: 3
+   cols: 3
+   dt: d
+   data: [9.99987543e-01, 4.83056623e-03, 1.24577642e-03, -4.83735651e-03, 9.99973118e-01, 5.50653692e-03, -1.21914328e-03, -5.51249459e-03, 9.99984086e-01]
+RIGHT.P: !!opencv-matrix
+   rows: 3
+   cols: 4
+   dt: d
+   data: [6.04799866e+02, 0.0, 5.14155396e+02, -9.65739136e+01, 0.0, 6.04799866e+02, 3.91754669e+02, 0.0, 0.0, 0.0, 1.0, 0.0]
+
+ORBextractor.nFeatures: 1200
+ORBextractor.scaleFactor: 1.2
+ORBextractor.nLevels: 8
+ORBextractor.iniThFAST: 20
+ORBextractor.minThFAST: 7
+
+Viewer.KeyFrameSize: 0.05
+Viewer.KeyFrameLineWidth: 1
+Viewer.GraphLineWidth: 0.9
+Viewer.PointSize: 2
+Viewer.CameraSize: 0.08
+Viewer.CameraLineWidth: 3
+Viewer.ViewpointX: 0
+Viewer.ViewpointY: -0.7
+Viewer.ViewpointZ: -1.8
+Viewer.ViewpointF: 500
