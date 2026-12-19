@@ -1,0 +1,26 @@
+# M5 / E2: V0 vs V1, V2, V3 and V2+V3, offline. Tuned on Warehouse robot1 only (D12), tested on Escalator.
+experiment: m5_e2
+drift_fit: results/m4/drift_warehouse/fit.yaml
+variants:
+  V1: {translation_model: sqrt}     # sigma1 = d0 sqrt(L)
+  V2: {translation_model: power}    # sigma2 = a L^b (V2a)
+v3: {translation_model: power, rotation_model: power, p: 0.99}   # Sigma_ij from V2a (DEV16); p not tuned
+tau0: 0.5          # V0, ROVER indoor
+tau_floor: 0.5     # = tau0, so V1/V2 are never stricter than V0 (user-approved protocol, M5)
+gamma_margin: 0.99 # gamma = 0.99 x the largest value that accepts no wrong constraint on Warehouse
+min_inliers: 6
+min_time_gap_s: 30.0
+tuning:
+  dataset: warehouse_robot1
+  retrieval_table: results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv
+  residuals: results/m5/residuals/warehouse_robot1_vo.csv
+  wrong: constraint   # relative-pose error > constraint_tolerance (the place label has no positives there)
+  constraint_tolerance: {err_t_m: 0.5, err_r_deg: 5.0}
+test:
+  dataset: escalator
+  retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+  residuals: results/m5/residuals/escalator_vo.csv
+primary_tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0}
+tolerance_grid: {dist_tol_m: [1.0, 2.0, 3.0, 5.0], angle_tol_deg: [15.0, 30.0, 45.0]}
+seed: 0   # nothing random
+out_dir: results/m5/e2

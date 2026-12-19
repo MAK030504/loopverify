@@ -496,3 +496,34 @@ User go-ahead for M4 on 2026-12-20. Everything here is fitted on Warehouse robot
 - V1: σ1(L) = 0.01133·√L (m). V2a: σ2(L) = 0.006228·L^0.764 (m). Both read from `results/m4/drift_warehouse/fit.yaml`, not copied by hand.
 - V3: Σ_ij = diag(σ_t²/3 ×3, (σ_r in rad)²/3 ×3) from the V2a translation and rotation models (`uncertainty.drift.covariance`; DEV16).
 - γ, τ_floor and p are verifier parameters, tuned in M5, also on Warehouse only. Warehouse has no true loops, so they can only be tuned for false-loop rejection there (for example, the most permissive setting that still accepts no wrong constraint). How to tune them is an M5 decision.
+
+## M5: verifiers V1, V2, V3, V2+V3 and offline comparison (started 2026-12-20)
+
+User go-ahead for M5 on 2026-12-20, with the proposed tuning protocol (D13): τ_floor = τ0 = 0.5; γ = the largest value that accepts no wrong constraint on Warehouse (× 0.99 margin); V3 at p = 0.99, not tuned.
+
+### M5.1 Code
+
+- `src/verifiers/adaptive.py` (6 tests in `tests/test_adaptive.py`; 48 tests pass): the rules of spec 4.3, γ tuning, and one confidence per variant for precision–recall curves. V1/V2: −(s − τ_floor)/σ(L), so sweeping the threshold sweeps γ. V3: −m with m = rᵀΣ⁻¹r. V2+V3: V2's confidence where V3 passes at p = 0.99, rejected elsewhere.
+- `scripts/m5_residuals.py <dump> <csv>`: r = Log(inv(T_odom) T_loop) per posed candidate, with T_odom from the replayed snapshot at the candidate's attempt. Warehouse 193, Escalator 1,232 rows; L matches the M2 tables (checked at load).
+- `scripts/m5_e2_variants.py configs/m5/e2.yaml` → `results/m5/e2/` (`tuning.yaml`, `metrics.csv`, `pr_curves.csv`, `summary.yaml`); figure `scripts/m5_plot_e2.py results/m5/e2` → `fig_e2_escalator_pr.png`.
+
+### M5.2 Tuning on Warehouse (validation)
+
+150 posed candidates: 149 wrong constraints, 1 right. 102 of the wrong ones converge; their smallest ratio (s − 0.5)/σ(L) is 62.45 for V1 and 38.91 for V2, so **γ1 = 61.83, γ2 = 38.52**. Check on Warehouse: every variant (V0, V1, V2, V3, V2+V3) accepts 0 wrong and the 1 right constraint. χ²₆(0.99) = 16.81.
+
+### M5.3 E2 results on Escalator (test), posed retrieval-stage candidates, 2 m / 30°
+
+| Variant | place: AP / MR | place: operating point TP / FP | place_revisit: AP / MR | place_revisit: operating point TP / FP (recall) |
+|---|---|---|---|---|
+| V0 (τ0 = 0.5) | 94.24 / 0.00 | 201 / 13 | 99.93 / 80.20 | 201 / 0 (20.5 %) |
+| V1 (γ = 61.8) | 94.28 / 0.00 | 980 / 122 | 99.98 / 98.47 | 980 / 108 (100 %) |
+| **V2 (γ = 38.5)** | 94.30 / 0.00 | 980 / 121 | **100.00 / 98.88** | 980 / 108 (100 %) |
+| V3 (p = 0.99) | 92.65 / 16.43 | 0 / 0 | 93.65 / 22.76 | 0 / 0 (0 %) |
+| V2+V3 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+(980 positives; negatives 125 under place, 109 under place_revisit. `retrieval_all` and the tolerance grid are in `metrics.csv`.)
+
+- **H1, ranking (threshold-free): small gain.** Normalising the ROVER score by the expected drift raises MR from 80.20 to 98.47 (V1) and 98.88 (V2) under place_revisit; AP from 99.93 to 100.00. Under the place label nothing changes (MR 0 for all: the same-pass matches have the lowest scores whatever the normalisation).
+- **The tuned operating points do not transfer: negative result.** Warehouse's wrong constraints are all far off (converged scores ≥ 2.41), so the "largest γ with no wrong acceptance" is huge. On Escalator the V1/V2 thresholds then accept nearly everything: all 980 true loops, but also 108 of 109 false ones (precision 0.90). V0 at τ0 = 0.5 accepts 201 true and 0 false. **With this validation set, V1/V2 are worse than V0 at the operating point**, because the validation set has no hard negatives (no near-threshold false loop) to bound γ. This was not retuned on Escalator (test set).
+- **V3 fails on this test set.** With Σ from the Warehouse drift model (σ ≈ 0.33 m at the median true-loop path length of 179 m) and actual Escalator drift of metres (ATE 4.17 m, escalator stall), every true loop's residual is far outside the χ² gate: 0 accepted at p = 0.99, so V2+V3 accepts nothing. Its ranking is also worse than V0's (AP 93.65 vs 99.93). This is the risk noted in M4.2 (σ fitted on Warehouse is far below the Escalator drift).
+- True loops on the test set: estimated path length 54–236 m (median 179 m); median ROVER score 1.09; σ1 = 0.15 m and σ2 = 0.33 m at the median L.
