@@ -379,3 +379,38 @@ Limitation: the control keyframes are only centimetres apart, so it checks corre
 - **GT matching window.** The table scripts matched keyframes to GT within 20 ms (fine for Warehouse's 120 Hz GT); Escalator GT is 10 Hz and unsynchronised, so only 3 of 55 candidates matched. Now a config value `gt_max_dt_s` (default 0.02, unchanged for Warehouse); Escalator uses 0.05 s (half the GT period; at 0.85 m/s that is ≤ 4 cm).
 - **Candidates past ORB-SLAM2's own geometric verification** (`results/m2/escalator_vo/table/`): **55**, all with ≥ 40 total matches; **all 55 true** at the development tolerance 2 m / 30° (GT distance median 0.11 m, max 0.55 m; angle median 3.3°, max 10.8°). Current keyframes at 364–542 s (second round), loop keyframes at 15–94 s (first round). Estimated path length between them 127–235 m (across the relocalisation gap).
 - **ROVER on these 55 true loops:** all converge; scores median 1.10 (min 0.25, max 1.24). **At τ = 0.5 ROVER accepts 1 of 55; at τ = 1.0, 3 of 55.** With this drift, the fixed threshold rejects nearly every true loop. This is the failure mode the adaptive threshold targets, but it is measured on one sequence with unusually bad odometry; no conclusion about ROVER's published numbers.
+
+### M2.12 Bug fix: replay skipped attempts with no pose change; all retrieval tables rebuilt (2026-12-20)
+
+- **Bug.** `kf_pose_log.csv` records, per loop-detection attempt, only the keyframes whose pose changed. When the loop-closing thread lags behind tracking, an attempt can find no change and writes no rows. `replay_snapshots` yielded only attempts that had rows, so `m2_build_retrieval_table.py` silently skipped those attempts' candidates (the `n_candidates_not_in_snapshot` counter did not see them). Found on Escalator: the table had 3,167 rows for 3,339 dumped candidates.
+- **Fix.** `replay_snapshots` now yields one snapshot per attempt in `attempts.csv`; an attempt without rows reuses the previous trajectory, which is exact because every change is logged. It raises if the log and `attempts.csv` disagree on order. Two new tests (27 pass). The table summary now also reports `n_candidates_in_dump` and `n_candidates_no_snapshot` (must be 0).
+- **Effect on earlier results** (old summaries kept as `retrieval_summary_before_replay_fix.yaml`):
+
+| Sequence | candidates before → after | scored before → after | ROVER decisions |
+|---|---|---|---|
+| EuRoC MH_01 | 765 → 816 (all false) | 0 → 0 | none to make |
+| Warehouse robot1 | 7,259 → 7,885 (all false by place label) | 128 → 150 | **unchanged**: τ = 0.5 accepts 1, the one correct constraint (435 → 258, 0.011 m / 0.41°); rejects all 149 others |
+| Escalator | 3,167 → 3,339 | 1,060 → 1,121 | see below |
+
+  Positive control after the fix (median PnP error versus tracking): MH_01 1.6 cm / 0.20°; Warehouse 0.7 cm / 0.11°; Escalator 1.0 cm / 0.19°.
+- **Iteration limit re-checked** (`scripts/m2_check_rover_iterations.py`, now takes the run directory): Warehouse 47 non-converged at 100 iterations → 37 converge with 1,000, all scores ≥ 2.41; Escalator 2 → 2 converge, scores 1.89 and 2.86. **No decision changes at τ = 0.5.**
+
+### M2.13 Escalator retrieval-stage table (2026-12-20)
+
+`configs/m2/escalator_retrieval.yaml` → `results/m2/escalator_vo/retrieval_table/`. 2,122 attempts, 3,339 candidates, 3,298 with GT (2 m / 30°, development tolerance): **1,236 true, 2,062 false**. 1,232 have a PnP pose; 1,121 have ≥ 6 inliers and were scored by ROVER (1,105 with GT: 980 true, 125 false). ROVER wall time 7 min on 6 workers (median 2.0 s per candidate).
+
+| ROVER τ | true accepted (of 980) | false accepted (of 125) | precision |
+|---|---|---|---|
+| 0.5 | 201 (20.5 %) | 13 | 0.939 |
+| 1.0 | 291 (29.7 %) | 13 | 0.957 |
+| 2.0 | 975 (99.5 %) | 59 | 0.943 |
+
+- Score medians: true 1.09, false 2.12.
+- 111 of the 125 scored false candidates join different floors (|Δz| > 3 m in GT); ROVER rejects all of them at τ = 0.5 and 1.0.
+- The 13 false candidates accepted at τ = 0.5 are all on the same floor, 1.4–3.7 m apart in GT: near misses under the 2 m tolerance, not aliasing. Whether they count as false depends on the label definition (open, decided on validation data).
+- Positive control: 2,378 covisible pairs, all posed; error median 1.0 cm / 0.19°, p90 2.7 cm / 0.37°.
+
+### M1/M2 status
+
+- **M1 done:** loaders and extractor for both datasets; labeller spot-checked (Escalator GT, M1.6; Warehouse GT, M1.8); true/false candidate counts logged for both (M2.9, M2.11–M2.13).
+- **M2 done:** dump files exist for every dataset (Warehouse robot1, Escalator; MH_01 as development); `tests/test_dump_io.py` and `tests/test_retrieval_io.py` reload them; tables carry poses, ROVER score, path length and label.

@@ -80,8 +80,16 @@ def load_retrieval_candidates(dump_dir: str | Path, file: str = "retrieval_candi
 
 
 def replay_snapshots(dump_dir: str | Path) -> Iterator[Snapshot]:
-    """Yield the keyframe trajectory at the end of each attempt's block of kf_pose_log.csv, in order."""
-    path = Path(dump_dir) / "kf_pose_log.csv"
+    """Yield the keyframe trajectory as it was at each loop-detection attempt, in order.
+
+    kf_pose_log.csv holds, per attempt, only the keyframes whose pose changed (or that became
+    bad) since the previous attempt. An attempt with no changes writes no rows: this happens
+    when the loop-closing thread lags behind tracking. Its trajectory is the previous one, so
+    when attempts.csv exists, one snapshot is yielded for every attempt listed there (LOG M2.12).
+    Without attempts.csv, only attempts that have rows are yielded.
+    """
+    dump_dir = Path(dump_dir)
+    path = dump_dir / "kf_pose_log.csv"
     poses: dict[int, tuple[float, np.ndarray]] = {}
 
     def snap(attempt: int) -> Snapshot:
@@ -90,18 +98,40 @@ def replay_snapshots(dump_dir: str | Path) -> Iterator[Snapshot]:
         P = np.array([poses[k][1] for k in ids]).reshape(-1, 7)
         return Snapshot(attempt, ids, t, from_pq(P[:, :3], P[:, 3:7]))
 
-    current = None
+    def apply(row) -> None:
+        k = int(row["kf_id"])
+        if row["bad"] == "1":
+            poses.pop(k, None)
+        else:
+            poses[k] = (float(row["t"]), np.array([float(row[n]) for n in
+                                                   ("tx", "ty", "tz", "qx", "qy", "qz", "qw")]))
+
+    # Group the log rows by attempt, keeping file order.
+    blocks: list[tuple[int, list[dict]]] = []
     with open(path, newline="") as f:
         for row in csv.DictReader(f):
             a = int(row["attempt_kf_id"])
-            if current is not None and a != current:
-                yield snap(current)
-            current = a
-            k = int(row["kf_id"])
-            if row["bad"] == "1":
-                poses.pop(k, None)
-            else:
-                poses[k] = (float(row["t"]), np.array([float(row[n]) for n in
-                                                       ("tx", "ty", "tz", "qx", "qy", "qz", "qw")]))
-    if current is not None:
-        yield snap(current)
+            if not blocks or blocks[-1][0] != a:
+                blocks.append((a, []))
+            blocks[-1][1].append(row)
+
+    att_path = dump_dir / "attempts.csv"
+    if not att_path.exists():
+        for a, rows in blocks:
+            for row in rows:
+                apply(row)
+            yield snap(a)
+        return
+
+    with open(att_path, newline="") as f:
+        order = [int(r["cur_kf_id"]) for r in csv.DictReader(f)]
+    b = 0
+    for a in order:
+        if b < len(blocks) and blocks[b][0] == a:
+            for row in blocks[b][1]:
+                apply(row)
+            b += 1
+        if poses:
+            yield snap(a)
+    if b != len(blocks):
+        raise ValueError(f"kf_pose_log.csv attempt {blocks[b][0]} is not in attempts.csv order")

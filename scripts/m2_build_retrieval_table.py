@@ -73,7 +73,9 @@ def main(cfg_path):
     n_skip_selftest = n_skip_cand = 0
     rows, jobs = [], []
     n_att = 0
+    seen = set()
     for snap in replay_snapshots(dump):
+        seen.add(snap.attempt_kf_id)
         # Positive control: PnP pose vs the relative pose from tracking (same snapshot).
         for c in selftest.get(snap.attempt_kf_id, []):
             try:
@@ -160,7 +162,10 @@ def main(cfg_path):
     scored = [r for r in rows if r["rover_score"] != ""]
     def cnt(rs, v): return int(sum(r["gt_label"] == v for r in rs))
     summary = dict(
-        n_attempts=n_att, n_candidates=len(rows), n_candidates_not_in_snapshot=n_skip_cand, n_gt_matched=len(lab),
+        n_attempts=n_att, n_candidates=len(rows), n_candidates_not_in_snapshot=n_skip_cand,
+        n_candidates_no_snapshot=(0 if limit is not None else
+                                  sum(len(v) for k, v in cands.items() if k not in seen)),
+        n_candidates_in_dump=sum(len(v) for v in cands.values()), n_gt_matched=len(lab),
         n_true=cnt(lab, 1), n_false=cnt(lab, 0),
         n_pose_ok=int(sum(r["pose_ok"] for r in rows)),
         n_scored=len(scored), n_scored_true=cnt(scored, 1), n_scored_false=cnt(scored, 0),

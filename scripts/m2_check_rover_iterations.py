@@ -1,6 +1,7 @@
 """M2.9 check: re-score the candidates whose ROVER PGO did not converge in 100 iterations, with 1000.
 
-Usage: python scripts/m2_check_rover_iterations.py <repo root>   (paths below are for Warehouse robot1)
+Usage: python scripts/m2_check_rover_iterations.py <repo root> [<run dir>]
+  run dir: relative to the repo root, default results/m2/warehouse_robot1_vo
 """
 import csv, sys, time
 from concurrent.futures import ProcessPoolExecutor
@@ -17,9 +18,10 @@ def run(a):
     return float(s.score), bool(s.converged), int(s.pgo.iterations)
 
 if __name__ == "__main__":
-    tab = ROOT / "results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv"
+    run_dir = ROOT / (sys.argv[2] if len(sys.argv) > 2 else "results/m2/warehouse_robot1_vo")
+    tab = run_dir / "retrieval_table/retrieval_table.csv"
     nc = {(int(x["cur_kf_id"]), int(x["cand_kf_id"])) for x in csv.DictReader(open(tab)) if x["rover_converged"] == "0"}
-    dump = ROOT / "results/m2/warehouse_robot1_vo/candidates"
+    dump = run_dir / "candidates"
     cands = load_retrieval_candidates(dump); jobs = []
     for snap in replay_snapshots(dump):
         for c in cands.get(snap.attempt_kf_id, []):
