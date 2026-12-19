@@ -1,0 +1,26 @@
+# M6 / E4: end-to-end ORB-SLAM2 (loops applied) with each verifier gating CorrectLoop (D16).
+# Parameters are the official values tuned on Warehouse (results/m5/e2/tuning.yaml, M4 fit); none from the test set.
+experiment: m6_e4
+image: loopverify/orbslam2:m6
+tuning: results/m5/e2/tuning.yaml
+drift_fit: results/m4/drift_warehouse/fit.yaml
+tau0: 0.5
+tau_floor: 0.5
+chi2_p: 0.99
+variants: [none, V0, V1, V2, V3, V2+V3]
+sequences:
+  escalator:
+    seq_dir: data/fusionportable/20220216_escalator_day
+    settings: configs/orbslam2/fusionportable_frame_stereo.yaml
+    ext: .jpg
+    gt: data/fusionportable/20220216_escalator_day/groundtruth.tum
+    t_max_diff_s: 0.05
+    variants: all
+  warehouse_robot1:
+    seq_dir: data/cse/static_warehouse_robot1
+    settings: configs/orbslam2/cse_warehouse_stereo.yaml
+    ext: .jpg
+    gt: data/cse/static_warehouse_robot1/groundtruth.tum
+    t_max_diff_s: 0.01
+    variants: [none, V2]   # no loop passes ORB-SLAM2's Sim3 check here (M2.8); checked via the verifier log
+out_dir: results/m6/e4

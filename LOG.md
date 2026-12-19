@@ -112,6 +112,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV15 | V2a is a power law a·L^b with a free exponent, fitted to per-bin RMS drift in log space | Spec says only "fit sigma(L)"; the free exponent lets the data choose between the sqrt (V1) and linear assumptions (M4.2) |
 | DEV16 | V3's Sigma_ij is built from V2a translation and rotation drift models, isotropic blocks with per-axis variance sigma^2/3 | Spec gives V3 a full 6x6 Sigma_ij "from V2" but V2a only gives scalar position drift; rotation drift is fitted the same way; isotropy is an assumption (M4.3) |
 | DEV17 | E3 rotation noise σ_r = (k / 100 m)·√d rad per keyframe step | ROVER does not state its noise model (V12); this keeps rotation-induced and translation drift of similar size (M5.4) |
+| DEV18 | E4 on Warehouse runs only none and V2 | No loop passes ORB-SLAM2's Sim3 check on Warehouse (M2.8), so the verifier is never called and the variants cannot differ; the V2 verifier log checks this (M6.2) |
 
 ---
 
@@ -567,3 +568,11 @@ The user said "start" while E3 was still running; taken as the go-ahead for M6. 
 - Hook: `LoopClosing::VerifyLoop()` runs after ORB-SLAM2's own `ComputeSim3` succeeds and before `CorrectLoop`; a rejected loop is discarded as in VO mode. Settings from `LOOPVERIFY_VERIFIER` (none | V0 | V1 | V2 | V3 | V2+V3), `LOOPVERIFY_TAU0`, `_TAU_FLOOR`, `_GAMMA`, `_CHI2`, `_SCALED_{KIND,A,B}`, `_TRANS_*`, `_ROT_*`; every decision is logged to `LOOPVERIFY_VERIFIER_LOG` (CSV). Unset = unchanged ORB-SLAM2.
 - Check (`scripts/m6_cpp_check.py configs/m6/cpp_check.yaml` → `results/m6/cpp_check/`): 90 seeded real candidates (30 Warehouse, 60 Escalator, snapshots up to 4,734 keyframes). Convergence agrees 90/90, V0 decision at τ = 0.5 agrees 90/90, |Δscore| ≤ 1.2e-8 m (median 2.8e-12), |ΔL| ≤ 5e-10 m, relative Δm ≤ 4.3e-12.
 - Speed (indicative only, measured while E3 used 6 cores): median 288 ms, max 3.9 s per candidate, against a median of 17 s in Python.
+
+### M6.2 Decision D16 and E4 setup
+
+- **D16 (user, 2026-12-20):** the verifier sits after ORB-SLAM2's own Sim3 check, before `CorrectLoop` (as built in M6.1). Consequence, stated before the runs: on Escalator the 55 loops reaching the verifier in M2 were all true, so E4 measures the cost of rejecting true loops, not protection against false ones; on Warehouse no loop passes the Sim3 check (M2.8), so every variant gives the same run.
+- **Variants:** official values only (none, V0 τ0 = 0.5, V1 γ = 61.83, V2 γ = 38.52, V3 p = 0.99, V2+V3), from `results/m5/e2/tuning.yaml` and the M4 fit; nothing from the test set.
+- `configs/m6/e4.yaml`, `scripts/m6_e4.py` → `results/m6/e4/<sequence>/<variant>/` and `e4_summary.csv` (ATE with evo 1.38.3, SE(3) alignment, `--t_max_diff` 0.05 s Escalator / 0.01 s Warehouse; loops applied = "Loop detected!" lines in the ORB-SLAM2 log; verifier calls/accepts from `verifier_log.csv`). `scripts/run_orbslam2_stereo.sh` passes the `LOOPVERIFY_*` verifier variables on.
+- **Deviation (DEV18):** Warehouse runs only none and V2 (the spec asks for every variant). With no loop reaching the verifier the variants cannot differ; the V2 run's verifier log is the check (it must be empty).
+- E4 starts after E3 so all runs see the same CPU load. One run per variant: ORB-SLAM2 is not deterministic, so ATE differences smaller than the run-to-run spread are not meaningful (spread not measured yet).

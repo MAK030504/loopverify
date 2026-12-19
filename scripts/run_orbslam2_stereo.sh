@@ -9,6 +9,7 @@
 #   VIEWER=0 disable the Pangolin viewer
 #   VOLUME=1 read the sequence from a Docker named volume (copied once from SEQ_DIR)
 #   EXT      image file extension (default .png)
+#   LOOPVERIFY_VERIFIER=... and its parameters: verifier gating loop correction (M6)
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 SEQ_DIR="${1:?SEQ_DIR}"; SETTINGS="${2:?SETTINGS_YAML}"; OUT="${3:?OUT_DIR}"
@@ -23,6 +24,13 @@ if [ "${DUMP:-0}" = 1 ]; then rm -rf "$REPO/$OUT/candidates"; mkdir -p "$REPO/$O
 [ "${VO:-0}" = 1 ] && ENVS+=(-e LOOPVERIFY_NO_CORRECTION=1)
 [ "${VIEWER:-1}" = 0 ] && ENVS+=(-e LOOPVERIFY_NO_VIEWER=1)
 [ -n "${EXT:-}" ] && ENVS+=(-e LOOPVERIFY_IMG_EXT="$EXT")
+# Verifier settings (M6): every LOOPVERIFY_VERIFIER* / _TAU* / _GAMMA / _CHI2 / _MAX_ITER /
+# _SCALED_* / _TRANS_* / _ROT_* variable of the caller is passed on; the decision log goes to OUT_DIR.
+for v in $(compgen -e | grep -E '^LOOPVERIFY_(VERIFIER|TAU0|TAU_FLOOR|GAMMA|CHI2|MAX_ITER|SCALED_|TRANS_|ROT_)' || true); do
+    [ "$v" = LOOPVERIFY_VERIFIER_LOG ] && continue
+    ENVS+=(-e "$v=${!v}")
+done
+[ -n "${LOOPVERIFY_VERIFIER:-}" ] && ENVS+=(-e LOOPVERIFY_VERIFIER_LOG=/out/verifier_log.csv)
 
 SEQ_MOUNT="$REPO/$SEQ_DIR:/seq:ro"
 if [ "${VOLUME:-0}" = 1 ]; then
