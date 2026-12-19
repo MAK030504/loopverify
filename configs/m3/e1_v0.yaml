@@ -1,0 +1,24 @@
+# M3 / E1: baseline V0 (ROVER, reimplemented, fixed tau) offline, next to the paper's Table I.
+# No parameter is fitted here: tau is the paper's indoor value and AP/MR are threshold-free,
+# so all candidates are used (the validation/test split is still open, LOG M3.1).
+experiment: m3_e1_v0
+tau: 0.5                       # ROVER, Sec. III-C: indoor
+min_inliers: 6                 # same as the M2 tables: smallest PnP inlier count with a usable pose
+min_time_gap_s: 30.0
+primary_tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0}   # development value (D4)
+tolerance_grid:                # sensitivity only; ROVER does not state its tolerance (V11)
+  dist_tol_m: [1.0, 2.0, 3.0, 5.0]
+  angle_tol_deg: [15.0, 30.0, 45.0]
+# Second label for Warehouse, where no place is revisited: is the measured relative pose correct?
+constraint_tolerance: {err_t_m: 0.5, err_r_deg: 5.0}
+datasets:
+  escalator:
+    verified_table: results/m2/escalator_vo/table/candidates_table.csv
+    retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+    paper: {ROVER: {AP: 97.77, MR: 61.54}, ORB-NN: {AP: 95.55, MR: 32.31}, DBoW: {AP: 91.03, MR: 5.38}}
+  warehouse_robot1:
+    verified_table: null   # no candidate passed ORB-SLAM2's own check (LOG M2.8)
+    retrieval_table: results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv
+    paper: {ROVER: {AP: 100.00, MR: 100.00}, ORB-NN: {AP: 90.18, MR: 76.92}, DBoW: {AP: 88.72, MR: 76.92}}
+seed: 0   # nothing random; kept for the config convention
+out_dir: results/m3/e1

@@ -414,3 +414,50 @@ Limitation: the control keyframes are only centimetres apart, so it checks corre
 
 - **M1 done:** loaders and extractor for both datasets; labeller spot-checked (Escalator GT, M1.6; Warehouse GT, M1.8); true/false candidate counts logged for both (M2.9, M2.11–M2.13).
 - **M2 done:** dump files exist for every dataset (Warehouse robot1, Escalator; MH_01 as development); `tests/test_dump_io.py` and `tests/test_retrieval_io.py` reload them; tables carry poses, ROVER score, path length and label.
+
+## M3: baseline V0 reproduced, E1 (started 2026-12-20)
+
+### M3.1 Decisions and a problem with the split (2026-12-20)
+
+- **User go-ahead for M3** with the two proposed defaults: (D10) split Escalator by time, round 1 for validation and round 2 for test, Warehouse for false-loop rejection only; (D11) keep stereo-only ORB-SLAM2 and report the escalator drift as it is.
+- **D10 does not work as proposed.** Counting labelled retrieval-stage candidates by the current keyframe's time: round 1 (cur_t < 315 s) has 1,252 candidates and **0 true** (18 scored, all false); round 2 has 2,046 candidates and all 1,236 true. A revisit's current keyframe is always in round 2, and tracking was lost for 159–350 s anyway. So round 1 cannot be used to tune thresholds. **To be decided by the user before M4** (M4 is the first milestone that fits anything). V0 has no fitted parameter (τ = 0.5 is the paper's), so E1 below is reported on all candidates without leaking anything.
+- **ROVER's Table I** (arXiv v2, AP / MR in %): Warehouse 100.00 / 100.00; Escalator 97.77 / 61.54. Reference rows for context: DBoW 88.72 / 76.92 and 91.03 / 5.38; ORB-NN (GV with ORB matches) 90.18 / 76.92 and 95.55 / 32.31. Metrics follow GV-Bench: MR = maximum recall at 100 % precision; AP = average precision. **Not stated in the paper:** how the Table I candidate sets were generated (retrieval method, top-k, number of candidates), the label tolerance, or how candidates without a relative pose or with non-converged PGO enter AP. Inference (mine): every Escalator MR in Table I is a multiple of 1/130 (61.54 % = 80/130, 5.38 % = 7/130) and every Warehouse MR a multiple of 1/13, which suggests 130 and 13 positive candidates.
+
+### M3.2 E1 protocol
+
+`scripts/m3_e1_baseline.py configs/m3/e1_v0.yaml` → `results/m3/e1/` (`metrics.csv`, `pr_curves.csv`, `summary.yaml`); figure `scripts/m3_plot_e1.py results/m3/e1` → `fig_e1_escalator_pr.png`. Metrics in `src/eval/metrics.py` (7 tests; 34 tests pass in total): step-wise AP (as scikit-learn's `average_precision_score`), MR = largest recall at precision 1, tied confidences accepted together.
+
+- **Candidate sets.** `verified`: passed ORB-SLAM2's own check (≥ 40 matches). `retrieval_posed`: retrieval stage with a PnP pose of ≥ 6 inliers, which is what a verifier receives. `retrieval_all`: all retrieval-stage candidates; those without a pose are rejected at every threshold.
+- **Scorers.** ROVER (confidence = −score; non-converged → rejected) and, for reference, the geometric inlier count, like the GV rows of Table I.
+- **Labels.** `place` (2 m / 30°, GT time gap ≥ 30 s); `place_revisit` (same, but candidates whose GT time gap is < 30 s are left out); `constraint` for Warehouse (measured relative pose within 0.5 m / 5° of GT). A sensitivity grid of 1–5 m × 15–45° is in `metrics.csv`.
+- **Why `place_revisit` exists** (found while checking E1). ROVER's 12 lowest scores on Escalator were all labelled false. They are matches with keyframes only 4–5.5 s earlier (same pass; ORB-SLAM2's retrieval does not exclude them when the keyframes are not covisible), 1.4–3.7 m apart, small relative angle. The ≥ 30 s gap makes them false at any distance tolerance. ROVER gives them scores near 0 because a constraint between nearly consecutive keyframes barely moves the trajectory, which is correct behaviour: the constraint is right, just not a revisit. Under `place` they set MR to 0. Both labels are reported; which one is used from M4 on is to be settled on validation data together with the tolerance (D4).
+
+### M3.3 E1 results (2026-12-20)
+
+**Escalator** (AP / MR in %, tolerance 2 m / 30°):
+
+| Candidate set | Label | pos / neg | ROVER AP | ROVER MR | ROVER at τ = 0.5: TP / FP (recall) | Inlier count AP / MR |
+|---|---|---|---|---|---|---|
+| verified | place | 55 / 0 | 100 | 100 (trivial: no negatives) | 1 / 0 (1.8 %) | 100 / 100 |
+| retrieval_posed | place | 980 / 125 | 94.24 | 0.00 | 201 / 13 (20.5 %) | 96.08 / 45.71 |
+| retrieval_posed | place_revisit | 980 / 109 | **99.93** | **80.20** | 201 / 0 (20.5 %) | 96.32 / 45.71 |
+| retrieval_all | place | 1,236 / 2,062 | 74.72 | 0.00 | 201 / 13 (16.3 %) | 86.34 / 36.25 |
+| retrieval_all | place_revisit | 1,236 / 1,206 | 79.23 | 63.59 | 201 / 0 (16.3 %) | 88.75 / 36.25 |
+| **Paper, Table I** | not stated | inferred 130 positive | **97.77** | **61.54** | | ORB-NN 95.55 / 32.31 |
+
+- Sensitivity (`retrieval_posed`, `place_revisit`): ROVER AP 96.55–99.93 over the grid; **MR is unstable: 0.0 at ≤ 1 m or 15°, 0.10 at 2–3 m / 15°, 76–80 at ≥ 2 m / 30°.** The inlier-count reference: AP 94.9–98.1, MR 14.8–45.7.
+- **ROVER's ranking is good but τ = 0.5 is far too strict here.** Precision stays 1 up to a score of 1.164 (recall 80.2 %); at τ = 0.5 recall is 20.5 %, at 1.0 29.7 %, at 1.2 91.9 % (precision 0.999), at 2.0 99.5 % (precision 0.956). True loops after 130–235 m of drift score about 1.1. **Not a result yet:** this threshold was read off the same candidates, not chosen on validation data.
+
+**Warehouse robot1:** no revisits, so under the place labels there are no positives and AP/MR are undefined (0 positives / 150 posed). ROVER at τ = 0.5 accepts 1 candidate, which is labelled false by place but is the one correct constraint. Under the `constraint` label (1 positive / 149): ROVER AP 100, MR 100 (trivial with a single positive); inlier count AP 0.67, MR 0. **Paper: AP 100, MR 100**, with (inferred) 13 positives that the paper's own "no revisits" statement does not explain (M0.4).
+
+### M3.4 Explaining the gap to Table I
+
+Our Escalator numbers come out **above** the paper's under `place_revisit` (AP 99.93 vs 97.77, MR 80.20 vs 61.54) and far below under `place` (MR 0). Neither is a reproduction, for these reasons:
+1. **Different odometry.** ROVER used VINS-Fusion (stereo fisheye + IMU) on Escalator. We use stereo ORB-SLAM2 without IMU, which stalls on escalators (ATE 4.17 m, M2.11). ROVER's score depends directly on the odometry.
+2. **Different candidate sets.** The paper does not say how Table I candidates were produced. Ours are ORB-SLAM2 DBoW2 retrievals with a PnP pose: 980 positives, against 130 inferred for the paper.
+3. **Unknown label definition.** The tolerance and the handling of same-pass matches are not stated, and MR swings from 0 to 80 % with them here. Any MR comparison is therefore dominated by the labelling.
+4. **Sequence identity** is consistent with the paper's description but not confirmed (V7).
+5. **Implementation details** not given in the paper: our PGO solver, identity information matrices, the 100-iteration limit (checked to change no decision, M2.12), and how candidates without a pose or with non-converged PGO enter AP (rejected here).
+6. **Warehouse** cannot be compared: the paper's positives contradict its "no revisits" statement, and we have none.
+
+What does carry over: ROVER separates true from false loops well (AP ≥ 96.5 at every tolerance on posed candidates, above the inlier-count reference except at 1 m / 15° where both are close), rejects every cross-floor false candidate, and its fixed τ = 0.5 loses most true loops when the odometry drifts. That last point is the hypothesis the remaining milestones test.
