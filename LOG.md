@@ -283,3 +283,24 @@ One row per dumped candidate: ids, times, matches, `passes_gv40`, path length be
 - **Cause:** `times.txt`, `groundtruth.tum` and `extract_info.yaml` had CRLF line endings. Python's text mode (`Path.write_text`, `np.savetxt` on a path) writes `\r\n` on Windows, so ORB-SLAM2 read `2200000115\r` and opened `2200000115\r.jpg` (confirmed with `od -c` on the log line).
 - **Fix:** every text writer in `src/` and `scripts/` now writes `\n` (`src/io_utils.py: savetxt_lf`, `newline="\n"`, `lineterminator="\n"` for CSV). New test `test_text_outputs_use_lf`; it fails on the old extractor and passes now (22 tests pass).
 - **Effect on earlier results:** the EuRoC runs used EuRoC's own `times.txt`, so they are not affected. The Escalator GT is the downloaded file, not rewritten. Spot-check outputs (`results/m1_spotcheck/`) were CRLF but are only read by Python; counts do not depend on line endings. The Warehouse data was re-extracted, which changes the sha256 of its `groundtruth.tum` (config updated).
+
+### M2.8 Candidate dump on Warehouse `static_warehouse_robot1`: no candidates (2026-12-19)
+
+Run: `IMAGE=loopverify/orbslam2:m2 DUMP=1 VO=1 VIEWER=0 VOLUME=1 EXT=.jpg bash scripts/run_orbslam2_stereo.sh data/cse/static_warehouse_robot1 configs/orbslam2/cse_warehouse_stereo.yaml results/m2/warehouse_robot1_vo` (re-extracted data, M2.7). Analysis: `scripts/m2_attempt_stages.py configs/m2/warehouse_robot1_attempts.yaml`.
+
+- **Tracking works:** all 19,283 frames tracked, median 88 ms/frame. ATE (evo 1.38.3, `evo_ape tum ... -a --t_max_diff 0.01`, SE(3) alignment) **RMSE 0.094 m**, max 0.209 m, over a 251.9 m path (GT 250.1 m). This also checks the converted camera settings (M2.6) indirectly.
+- **Loop candidates:**
+
+| | count |
+|---|---|
+| keyframes with consistent DBoW2 candidates | 3,363 |
+| retrieved candidates | 7,727 |
+| stopped at BoW matches < 20 | **7,727 (all)** |
+| reached Sim3 RANSAC | 0 |
+| BoW matches per candidate: median / max | 2 / 18 |
+| GT label at 2 m / 30° (no time gap): true / false | 0 / 7,727 |
+| GT distance between the two keyframes: median | 17.4 m |
+
+- **Outcome (negative):** on this sequence ORB-SLAM2's own first geometric check rejects every retrieved candidate, and all of them are false by GT (consistent with M1.8: no same-direction revisits). So with candidates taken where M2.1 takes them (after geometric verification, as ROVER's Alg. 2 assumes), **there is nothing left for any verifier (V0–V3) to accept or reject** on Warehouse robot1. The same happened on MH_01 (M2.5). The M2 candidate table is therefore empty for both sequences; `m2_build_table.py` was not run.
+- **Not known:** how ROVER obtained the Warehouse candidates in its Table I (DBoW recall 76.92 % there); the paper does not say how DBoW candidates are geometrically checked before ROVER scores them. This is a design question for the user (asked 2026-12-19), not decided here.
+- The bag `data/cse/raw/static_warehouse_robot1.bag` is kept for now (213 GB free on D:); D7 says delete after extraction, which will be done before the Escalator download if space is needed.
