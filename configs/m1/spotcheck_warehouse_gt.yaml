@@ -1,0 +1,21 @@
+# M1 spot check of the GT labeller on CSE Warehouse (decision D8): GT revisit pairs only.
+# Question it answers: does static_warehouse_robot1 contain true revisits at all? (ROVER says
+# Warehouse has none, yet reports recall on it; see LOG.md M0.)
+experiment: m1_spotcheck_warehouse_gt
+dataset: cse
+sequence: static_warehouse_robot1
+gt_path: data/cse/static_warehouse_robot1/groundtruth.tum
+gt_sha256: b0f86ad525397aa774ed6b1dd7e5663a7d01263fcd86bac546e73eebc8b50635
+# Stand-in for keyframes until M2: one GT pose per period.
+subsample_period_s: 1.0
+# Tolerance grid (D4: final values are chosen on validation data, not here).
+dist_tol_m: [1.0, 2.0, 3.0, 5.0]
+angle_tol_deg: [15.0, 30.0, 45.0, 180.0]
+min_time_gap_s: 30.0
+# Single-floor sequence: kept so the script runs unchanged; expected to find no pairs.
+cross_floor:
+  xy_tol_m: 2.0
+  min_dz_m: 3.0
+show_tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0}
+seed: 0   # no randomness in this experiment; kept for the config convention
+out_dir: results/m1_spotcheck/warehouse_robot1_gt

@@ -7,8 +7,8 @@ bag: data/cse/raw/static_warehouse_robot1.bag
 gdrive_file_id: 1i9F8a4AuVHpb0qMegxSl0cVmTYXF_DBT
 size_bytes: 79763049204
 topics:
-  left: /carter/rgb_left/compressed     # sensor_msgs/CompressedImage, 1280x720, 30 Hz
-  right: /carter/rgb_right/compressed   # sensor_msgs/CompressedImage, 1280x720, 30 Hz
-  gt: /carter/gt_pose                   # nav_msgs/Odometry, 120 Hz
+  left: /carter1/rgb_left/compressed     # sensor_msgs/CompressedImage, 1280x720, 30 Hz
+  right: /carter1/rgb_right/compressed   # sensor_msgs/CompressedImage, 1280x720, 30 Hz
+  gt: /carter1/gt_pose                   # nav_msgs/Odometry, 120 Hz
 pair_tol_ns: 1000000
 orbslam2_settings: CSE repo cam_param_ORBSLAM_ver.yaml (to be fetched and checked in M2)

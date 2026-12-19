@@ -189,6 +189,26 @@ Checks:
 - Option 2 is therefore not available. Remaining routes: Google Drive after its quota resets, Baidu Wang Pan (link on the dataset page; needs a Baidu account), or emailing the authors.
 - User decision (2026-12-18): retry Google Drive after the quota resets (`scripts/retry_downloads.sh`, first attempt ~9 h after 23:05, then every 3 h for up to 48 h; log in `data/download_retry.log`) and meanwhile start the data-independent M2 work on EuRoC MH_01.
 
+### M1.8 Warehouse `static_warehouse_robot1`: bag, extraction, GT revisit check (2026-12-19)
+
+- **Bag copy** (second attempt, M2.6): robocopy exit code 1 (one file copied, no failures), 1 h 41 min. Checks: size 79,763,049,204 bytes (matches Drive), header `#ROSBAG V2.0`, none of 400 evenly spaced 64 KiB samples is all zeros, last 4 KiB not zeros. Renamed to `data/cse/raw/static_warehouse_robot1.bag`, sha256 `a3d3956f62f1417ef720a2e2a54b2fa9c5f3203b3ad1326cb4b994f91e54d9ce`.
+- **Topics in the real bag are `/carter1/...`, not `/carter/...`** as written in the CSE README; `configs/datasets/cse_static_warehouse_robot1.yaml` corrected. Duration 642.8 s. Left/right `CompressedImage` (JPEG, 1280x720) 19,284 each (30 Hz); `/carter1/gt_pose` (`nav_msgs/Odometry`, frame `carter1/map`, child `carter1/carter_camera_stereo_left`) 77,137 (120 Hz); also depth, IMU, camera_info, tf (not extracted).
+- **Camera info in the bag matches the CSE ORB-SLAM file** (fx 610.8328, fy 611.7767, cx 640, cy 360, no distortion). The right camera's `P` has Tx = 0, so the bag does not give the baseline; bf = 73.30 (0.12 m) comes from the CSE file only. Not independently confirmed.
+- **Extraction** (`src/datasets/rosbag_extract.py`, 8 min): 19,283 stereo pairs (one left/right message unpaired within 1 ms), 77,136 GT poses (one fewer than messages: not investigated). 4.0 GB per camera. The GT is the left camera pose, so it is compared with ORB-SLAM2's camera trajectory directly.
+- **GT revisit check** (`configs/m1/spotcheck_warehouse_gt.yaml`, results in `results/m1_spotcheck/warehouse_robot1_gt/`). Path 250.1 m over 642 s, flat (z = 0.548 ± 0.001 m).
+
+| Tolerance | Pairs (1 Hz) | Episodes |
+|---|---|---|
+| any distance ≤ 5 m with angle ≤ 45° | **0** | 0 |
+| 2 m, any angle | 118 | 1 |
+| 3 m, any angle | 283 | 1 |
+| 5 m, any angle | 792 | 1 |
+
+  All position-only revisits are one stretch driven twice **in the opposite direction**: earlier pose at 257–295 s, later at 502–543 s, relative rotation 95–180° (median 149° at 5 m; 135–180° at 2 m).
+- **Outcome: consistent with ROVER's statement that Warehouse has no revisits**, for a forward-facing camera: there is no same-direction revisit at any tolerance tested. So every loop candidate on this sequence that passes a 45° angle check is a false loop. Whether ROVER's Table I recall on Warehouse comes from labelling by position only (which would make the opposite-direction pass count as true) is **not known**; it is only a possible explanation.
+- **Consequence for the project:** this sequence tests only the rejection side (false accepts); it cannot measure recall. Same-direction revisits need other Warehouse sequences (robot2/3, dynamic), which are not downloaded.
+- Fixed: the spot-check figure title was hard-coded to the Escalator sequence; it now comes from the config. Escalator results re-run, unchanged (1,314 pairs at 2 m / 30°).
+
 ## M2: candidate dumper and ROVER baseline (started 2026-12-18, data-independent part)
 
 ### M2.1 Candidate dumper (ORB-SLAM2 patch `env/patches/0002-loopverify-candidate-dump.patch`)

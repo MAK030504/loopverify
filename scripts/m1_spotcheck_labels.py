@@ -79,12 +79,12 @@ def main(cfg_path):
         n_cross_floor_pairs=int(len(ci)),
     )
     (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
-    make_figure(tr, pairs, ci, cj, out / "spotcheck.png", tol)
+    make_figure(tr, pairs, ci, cj, out / "spotcheck.png", tol, cfg)
     print(yaml.safe_dump(summary, sort_keys=False))
     print(Path(out / "counts.csv").read_text())
 
 
-def make_figure(tr, pairs, ci, cj, path, tol):
+def make_figure(tr, pairs, ci, cj, path, tol, cfg):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -107,7 +107,7 @@ def make_figure(tr, pairs, ci, cj, path, tol):
                       label=f"true revisit pairs ({len(pairs)})")
     ax[1].set_aspect("equal"); ax[1].set_xlabel("x [m]"); ax[1].set_ylabel("y [m]")
     ax[1].legend(loc="best", fontsize=8); ax[1].set_title("Top view")
-    fig.suptitle("M1 spot check, FusionPortable 20220216_escalator_day (GT only, 1 Hz)")
+    fig.suptitle(f"M1 spot check, {cfg['dataset']} {cfg['sequence']} (GT only, {1 / cfg['subsample_period_s']:g} Hz)")
     fig.tight_layout()
     fig.savefig(path, dpi=130)
 

@@ -1,0 +1,9 @@
+# Where ORB-SLAM2's ComputeSim3 rejects the retrieved DBoW2 candidates on CSE Warehouse
+# static_warehouse_robot1, and whether they are true revisits by GT.
+experiment: m2_warehouse_robot1_attempts
+attempts_csv: results/m2/warehouse_robot1_vo/candidates/attempt_candidates.csv
+gt_path: data/cse/static_warehouse_robot1/groundtruth.tum   # /carter1/gt_pose, left camera frame
+gt_max_dt_s: 0.02
+# Development tolerance only (final tolerances are chosen on validation data, D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 0.0}
+out_dir: results/m2/warehouse_robot1_vo/attempt_stages
