@@ -5,7 +5,7 @@ experiment: m1_spotcheck_warehouse_gt
 dataset: cse
 sequence: static_warehouse_robot1
 gt_path: data/cse/static_warehouse_robot1/groundtruth.tum
-gt_sha256: b0f86ad525397aa774ed6b1dd7e5663a7d01263fcd86bac546e73eebc8b50635
+gt_sha256: 811b6a179d96c7d3bfa5db7a80c51d47ad6b8b4a3da3de407073fb356a27e64b
 # Stand-in for keyframes until M2: one GT pose per period.
 subsample_period_s: 1.0
 # Tolerance grid (D4: final values are chosen on validation data, not here).

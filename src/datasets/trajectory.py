@@ -6,6 +6,8 @@ from pathlib import Path
 
 import numpy as np
 
+from io_utils import savetxt_lf
+
 
 @dataclass
 class Trajectory:
@@ -56,4 +58,4 @@ def load_tum(path: str | Path) -> Trajectory:
 
 def save_tum(traj: Trajectory, path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    np.savetxt(path, np.column_stack([traj.t, traj.p, traj.q]), fmt="%.9f")
+    savetxt_lf(path, np.column_stack([traj.t, traj.p, traj.q]), fmt="%.9f")

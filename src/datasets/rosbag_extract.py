@@ -12,12 +12,17 @@ Only left/right images whose header stamps differ by <= pair_tol_ns are kept.
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
 import yaml
 from rosbags.rosbag1 import Reader
 from rosbags.typesys import Stores, get_typestore
+
+if __package__ in (None, ""):  # run as a script: make src/ importable
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from io_utils import savetxt_lf  # noqa: E402
 
 TYPESTORE = get_typestore(Stores.ROS1_NOETIC)
 
@@ -109,20 +114,20 @@ def extract(bag: Path, out: Path, left: str, right: str, gt: str, pair_tol_ns: i
     for f in unpaired:
         f.unlink(missing_ok=True)
 
-    (out / "times.txt").write_text("".join(f"{ls}\n" for ls, _ in pairs))
+    (out / "times.txt").write_text("".join(f"{ls}\n" for ls, _ in pairs), newline="\n")
     gt_arr = np.array(sorted(gt_rows), dtype=float)
     if len(gt_arr):
         # Drop exact duplicate stamps (keep first) so the trajectory is strictly increasing.
         _, first = np.unique(gt_arr[:, 0], return_index=True)
         gt_arr = gt_arr[np.sort(first)]
-    np.savetxt(out / "groundtruth.tum", gt_arr, fmt="%.9f")
+    savetxt_lf(out / "groundtruth.tum", gt_arr, fmt="%.9f")
     info = {
         "bag": str(bag), "topics": {"left": left, "right": right, "gt": gt},
         "msgtypes": types, "pair_tol_ns": pair_tol_ns,
         "n_left": len(lefts), "n_right": len(rights), "n_pairs": len(pairs),
         "n_gt": int(len(gt_arr)),
     }
-    (out / "extract_info.yaml").write_text(yaml.safe_dump(info, sort_keys=False))
+    (out / "extract_info.yaml").write_text(yaml.safe_dump(info, sort_keys=False), newline="\n")
     return info
 
 

@@ -66,6 +66,17 @@ def test_extract_pairs_and_gt(bag, tmp_path):
     assert yaml.safe_load((out / "extract_info.yaml").read_text())["n_gt"] == 20
 
 
+def test_text_outputs_use_lf(bag, tmp_path):
+    """ORB-SLAM2 reads "<stamp>\\r" as a file name if times.txt has CRLF endings (LOG.md M2.7)."""
+    out = tmp_path / "out"
+    extract(bag, out, "/carter/rgb_left/compressed", "/carter/rgb_right/compressed", "/carter/gt_pose")
+    for name in ("times.txt", "groundtruth.tum", "extract_info.yaml"):
+        data = (out / name).read_bytes()
+        assert data and b"\r" not in data, name
+    names = {f.stem for f in (out / "cam0" / "data").iterdir()}
+    assert set((out / "times.txt").read_bytes().decode().split("\n")[:-1]) == names
+
+
 def test_missing_topic_raises(bag, tmp_path):
     with pytest.raises(KeyError, match="not in bag"):
         extract(bag, tmp_path / "o", "/nope", "/carter/rgb_right/compressed", "/carter/gt_pose")

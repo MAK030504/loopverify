@@ -114,7 +114,7 @@ def candidate_row(c: Candidate, gt: Trajectory | None, tol: Tolerance | None, sc
 def write_table(rows: list[dict], path: str | Path) -> None:
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=TABLE_FIELDS)
+        w = csv.DictWriter(f, fieldnames=TABLE_FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 

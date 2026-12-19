@@ -39,13 +39,13 @@ def main(cfg_path):
         r.update(gt_dist_m=f"{dp[0]:.3f}", gt_angle_deg=f"{da[0]:.2f}",
                  gt_label=int(label_pairs(gt, np.array([a]), np.array([b]), tol)[0]))
     with open(out / "attempt_candidates_labelled.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     cnt = Counter((r["stage"], r["gt_label"]) for r in rows)
     stages = sorted({r["stage"] for r in rows})
     with open(out / "stage_counts.csv", "w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["stage", "gt_true", "gt_false", "gt_unmatched", "total"])
         for s in stages:
             t, fa, u = cnt[(s, 1)], cnt[(s, 0)], cnt[(s, "")]
@@ -67,7 +67,7 @@ def main(cfg_path):
         gt_dist_m_median=float(np.median([float(r["gt_dist_m"]) for r in lab])) if lab else None,
         dt_s_median=float(np.median([float(r["dt_s"]) for r in rows])),
     )
-    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
+    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False), newline="\n")
     print(yaml.safe_dump(summary, sort_keys=False))
     print((out / "stage_counts.csv").read_text())
 

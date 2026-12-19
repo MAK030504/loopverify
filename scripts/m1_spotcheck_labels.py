@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from datasets.trajectory import load_tum  # noqa: E402
+from io_utils import savetxt_lf  # noqa: E402
 from labels.gt_labeller import Tolerance, pair_errors, revisit_pairs, revisit_segments  # noqa: E402
 
 
@@ -42,9 +43,9 @@ def main(cfg_path):
         poses_with_revisit = len(np.unique(pairs[:, 1])) if len(pairs) else 0
         rows.append(dict(dist_tol_m=d, angle_tol_deg=a, min_time_gap_s=gap, n_pairs=len(pairs),
                          n_later_poses_with_revisit=poses_with_revisit, n_episodes=len(segs)))
-        np.savetxt(out / f"pairs_{d:g}m_{a:g}deg.csv", pairs, fmt="%d", delimiter=",", header="i,j", comments="")
+        savetxt_lf(out / f"pairs_{d:g}m_{a:g}deg.csv", pairs, fmt="%d", delimiter=",", header="i,j", comments="")
     with open(out / "counts.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
 
@@ -53,7 +54,7 @@ def main(cfg_path):
     pairs = revisit_pairs(tr, tol)
     segs = revisit_segments(pairs, tr)
     with open(out / "segments.csv", "w", newline="") as f:
-        w = csv.writer(f)
+        w = csv.writer(f, lineterminator="\n")
         w.writerow(["t_start_s", "t_end_s", "n_pairs", "mean_z_m"])
         for a, b, n in segs:
             m = (tr.t - tr.t[0] >= a) & (tr.t - tr.t[0] <= b)
@@ -65,7 +66,7 @@ def main(cfg_path):
     dz = np.abs(tr.p[:, None, 2] - tr.p[None, :, 2])
     dtm = tr.t[None, :] - tr.t[:, None]
     ci, cj = np.nonzero((dxy <= cf["xy_tol_m"]) & (dz >= cf["min_dz_m"]) & (dtm >= gap))
-    np.savetxt(out / "cross_floor_pairs.csv", np.column_stack([ci, cj]), fmt="%d", delimiter=",",
+    savetxt_lf(out / "cross_floor_pairs.csv", np.column_stack([ci, cj]), fmt="%d", delimiter=",",
                header="i,j", comments="")
 
     dp, da, dt = pair_errors(tr, pairs[:, 0], pairs[:, 1]) if len(pairs) else ([], [], [])
@@ -78,7 +79,7 @@ def main(cfg_path):
         show_max_angle_deg=float(np.max(da)) if len(pairs) else None,
         n_cross_floor_pairs=int(len(ci)),
     )
-    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
+    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False), newline="\n")
     make_figure(tr, pairs, ci, cj, out / "spotcheck.png", tol, cfg)
     print(yaml.safe_dump(summary, sort_keys=False))
     print(Path(out / "counts.csv").read_text())

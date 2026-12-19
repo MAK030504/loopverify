@@ -54,7 +54,7 @@ def main(cfg_path):
         rover_time_ms_median=float(np.median(times) * 1e3) if times else None,
         note="python offline scorer timing; not comparable with C++ runtime (E5)",
     )
-    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
+    (out / "summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False), newline="\n")
     print(yaml.safe_dump(summary, sort_keys=False))
 
 

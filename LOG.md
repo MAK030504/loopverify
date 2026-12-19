@@ -276,3 +276,10 @@ One row per dumped candidate: ids, times, matches, `passes_gv40`, path length be
 - **Patch:** `LOOPVERIFY_IMG_EXT` sets the image extension in the stereo example (default `.png`, unchanged for EuRoC); the extracted Warehouse frames are JPEG (`.jpg`).
 - **Run script** `scripts/run_orbslam2_stereo.sh` for any extracted sequence (same switches as the EuRoC one).
 - **Docker Desktop stopped by itself a second time** (found when a rebuild failed: engine pipe missing). Restarted; rebuild then succeeded. Cause unknown.
+
+### M2.7 Bug: Windows line endings in extracted text files (2026-12-19)
+
+- **Symptom:** the first Warehouse run stopped at the first frame: `Failed to load image at: /seq/cam0/data/2200000115.jpg`, although the file existed in the Docker volume and was a valid JPEG.
+- **Cause:** `times.txt`, `groundtruth.tum` and `extract_info.yaml` had CRLF line endings. Python's text mode (`Path.write_text`, `np.savetxt` on a path) writes `\r\n` on Windows, so ORB-SLAM2 read `2200000115\r` and opened `2200000115\r.jpg` (confirmed with `od -c` on the log line).
+- **Fix:** every text writer in `src/` and `scripts/` now writes `\n` (`src/io_utils.py: savetxt_lf`, `newline="\n"`, `lineterminator="\n"` for CSV). New test `test_text_outputs_use_lf`; it fails on the old extractor and passes now (22 tests pass).
+- **Effect on earlier results:** the EuRoC runs used EuRoC's own `times.txt`, so they are not affected. The Escalator GT is the downloaded file, not rewritten. Spot-check outputs (`results/m1_spotcheck/`) were CRLF but are only read by Python; counts do not depend on line endings. The Warehouse data was re-extracted, which changes the sha256 of its `groundtruth.tum` (config updated).
