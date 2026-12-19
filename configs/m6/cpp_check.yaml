@@ -1,0 +1,15 @@
+# M6: check the C++ verifier (ORB-SLAM2 patch, src/LoopVerifier.cc) against the Python reference.
+experiment: m6_cpp_check
+seed: 0
+n_per_dataset: {warehouse_robot1: 30, escalator: 60}
+min_inliers: 6
+drift_fit: results/m4/drift_warehouse/fit.yaml
+datasets:
+  warehouse_robot1:
+    dump_dir: results/m2/warehouse_robot1_vo/candidates
+    retrieval_table: results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv
+  escalator:
+    dump_dir: results/m2/escalator_vo/candidates
+    retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+image: loopverify/orbslam2:m6
+out_dir: results/m6/cpp_check

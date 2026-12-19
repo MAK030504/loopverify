@@ -556,3 +556,14 @@ So an operating point exists on this test set where V2 recovers 84 % of true loo
 - `src/synthetic/odometry_noise.py` (4 tests: zero noise is the identity; deterministic; steps shared between snapshots get the same noise; endpoint drift std matches k·√L within 15 %).
 - `scripts/m5_e3_noise.py configs/m5/e3.yaml [k ...]` → `results/m5/e3/k_<k>/` and `e3_summary.csv`. Per level it writes noisy copies of both M2 tables (path length, ROVER score) and the residuals, refits the drift model on the noisy final Warehouse trajectory (`scripts/m4_fit_drift.py`, now with a reusable `fit_trajectory`), and runs the unchanged E2 script with γ retuned on noisy Warehouse. Seed 20261220·100 + level index.
 - **Check, k = 0:** reproduces E2 exactly (all AP, MR and operating-point counts; drift fit identical; γ equal to 9 significant digits, from the text round trip). 8 + 15 min.
+
+## M6: end-to-end integration (started 2026-12-20)
+
+The user said "start" while E3 was still running; taken as the go-ahead for M6. The M5 report follows when E3 finishes.
+
+### M6.1 C++ verifier and check against Python
+
+- `third_party/ORB_SLAM2/{include,src}/LoopVerifier.{h,cc}` (in `env/patches/0002-loopverify-candidate-dump.patch`, image `loopverify/orbslam2:m6`): port of the Python ROVER score (same LM schedule, convergence tests, Umeyama), path length, V3 Mahalanobis and the rules V0, V1, V2, V3, V2+V3. Eigen only (SimplicialLDLT on the sparse normal equations).
+- Hook: `LoopClosing::VerifyLoop()` runs after ORB-SLAM2's own `ComputeSim3` succeeds and before `CorrectLoop`; a rejected loop is discarded as in VO mode. Settings from `LOOPVERIFY_VERIFIER` (none | V0 | V1 | V2 | V3 | V2+V3), `LOOPVERIFY_TAU0`, `_TAU_FLOOR`, `_GAMMA`, `_CHI2`, `_SCALED_{KIND,A,B}`, `_TRANS_*`, `_ROT_*`; every decision is logged to `LOOPVERIFY_VERIFIER_LOG` (CSV). Unset = unchanged ORB-SLAM2.
+- Check (`scripts/m6_cpp_check.py configs/m6/cpp_check.yaml` → `results/m6/cpp_check/`): 90 seeded real candidates (30 Warehouse, 60 Escalator, snapshots up to 4,734 keyframes). Convergence agrees 90/90, V0 decision at τ = 0.5 agrees 90/90, |Δscore| ≤ 1.2e-8 m (median 2.8e-12), |ΔL| ≤ 5e-10 m, relative Δm ≤ 4.3e-12.
+- Speed (indicative only, measured while E3 used 6 cores): median 288 ms, max 3.9 s per candidate, against a median of 17 s in Python.

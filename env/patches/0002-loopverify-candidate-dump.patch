@@ -1,3 +1,25 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 08a8af4..84ec5c8 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -68,6 +68,7 @@ src/KeyFrameDatabase.cc
+ src/Sim3Solver.cc
+ src/Initializer.cc
+ src/Viewer.cc
++src/LoopVerifier.cc
+ )
+ 
+ target_link_libraries(${PROJECT_NAME}
+@@ -111,3 +112,9 @@ add_executable(mono_euroc
+ Examples/Monocular/mono_euroc.cc)
+ target_link_libraries(mono_euroc ${PROJECT_NAME})
+ 
++
++# loopverify: stand-alone check of the C++ ROVER score / verifier against the Python reference
++set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${PROJECT_SOURCE_DIR}/Examples/Tools)
++add_executable(loopverify_score
++Examples/Tools/loopverify_score.cc)
++target_link_libraries(loopverify_score ${PROJECT_NAME})
 diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
 index 6bc09c5..b6ca4d4 100644
 --- a/Examples/Stereo/stereo_euroc.cc
@@ -43,12 +65,56 @@ index 6bc09c5..b6ca4d4 100644
              double t;
              ss >> t;
              vTimeStamps.push_back(t/1e9);
+diff --git a/Examples/Tools/loopverify_score.cc b/Examples/Tools/loopverify_score.cc
+new file mode 100644
+index 0000000..c000527
+--- /dev/null
++++ b/Examples/Tools/loopverify_score.cc
+@@ -0,0 +1,35 @@
++/**
++ * loopverify: score exported loop candidates with the C++ verifier (check against Python).
++ * Usage: loopverify_score <case files...>
++ * Case file: line 1 "i_cur j_loop n", line 2: 16 numbers of T_cm (row-major), then n lines of
++ * 12 numbers (rows 0-2 of Twc, row-major). Verifier settings from LOOPVERIFY_* (LoopVerifier.h).
++ * Output, one line per case: file score converged iterations path_len mahalanobis accept time_ms
++ */
++#include "LoopVerifier.h"
++
++#include <cstdio>
++#include <fstream>
++#include <iomanip>
++#include <iostream>
++
++int main(int argc, char **argv)
++{
++    loopverify::VerifierConfig cfg = loopverify::VerifierConfig::fromEnv();
++    std::cout << std::setprecision(12);
++    for(int a = 1; a < argc; a++)
++    {
++        std::ifstream f(argv[a]);
++        int i, j, n;
++        f >> i >> j >> n;
++        Eigen::Matrix4d Tcm;
++        for(int r = 0; r < 4; r++) for(int c = 0; c < 4; c++) f >> Tcm(r, c);
++        loopverify::PoseVec X(n, Eigen::Matrix4d::Identity());
++        for(int k = 0; k < n; k++)
++            for(int r = 0; r < 3; r++) for(int c = 0; c < 4; c++) f >> X[k](r, c);
++        if(!f) { std::cerr << "bad case file " << argv[a] << std::endl; return 1; }
++        const loopverify::Decision d = loopverify::verify(cfg, X, i, j, Tcm);
++        std::cout << argv[a] << " " << d.score << " " << d.converged << " " << d.iterations << " "
++                  << d.pathLen << " " << d.mahalanobis << " " << d.accept << " " << d.timeMs << "\n";
++    }
++    return 0;
++}
 diff --git a/include/LoopClosing.h b/include/LoopClosing.h
-index 7eb0416..c3bacdd 100644
+index 7eb0416..c9c6434 100644
 --- a/include/LoopClosing.h
 +++ b/include/LoopClosing.h
-@@ -30,6 +30,8 @@
+@@ -28,8 +28,11 @@
+ #include "Tracking.h"
+ 
  #include "KeyFrameDatabase.h"
++#include "LoopVerifier.h"
  
  #include <thread>
 +#include <map>
@@ -56,7 +122,7 @@ index 7eb0416..c3bacdd 100644
  #include <mutex>
  #include "Thirdparty/g2o/g2o/types/types_seven_dof_expmap.h"
  
-@@ -144,6 +146,28 @@ protected:
+@@ -144,6 +147,32 @@ protected:
  
  
      bool mnFullBAIdx;
@@ -65,6 +131,10 @@ index 7eb0416..c3bacdd 100644
 +    // LOOPVERIFY_DUMP_DIR=<dir>   write candidates.csv and traj_<event>.txt there
 +    // LOOPVERIFY_NO_CORRECTION=1  never apply a loop (VO mode): candidates are only dumped
 +    void DumpCandidate(int nTotalMatches);
++    // loopverify (M6): verifier gating CorrectLoop; returns true if the loop is accepted.
++    bool VerifyLoop();
++    loopverify::VerifierConfig mVerifierCfg;
++    std::string mVerifierLog;
 +    std::string mDumpDir;
 +    bool mbNoCorrection;
 +    int mnDumpEvent;
@@ -85,8 +155,107 @@ index 7eb0416..c3bacdd 100644
  };
  
  } //namespace ORB_SLAM
+diff --git a/include/LoopVerifier.h b/include/LoopVerifier.h
+new file mode 100644
+index 0000000..9ce7c50
+--- /dev/null
++++ b/include/LoopVerifier.h
+@@ -0,0 +1,93 @@
++/**
++ * loopverify: ROVER score and the adaptive verifier rules (spec 4.3) in C++.
++ *
++ * A port of src/verifiers/rover.py, src/geometry/se3.py, src/verifiers/adaptive.py and
++ * src/uncertainty/drift.py of the loopverify repository. It uses only Eigen, so the same code
++ * is built into ORB-SLAM2 and into the stand-alone check tool (Examples/Tools/loopverify_score.cc).
++ * Conventions as in Python: tangent xi = [rho (translation), phi (rotation)], poses are 4x4
++ * world<-camera (Twc), the first pose of the graph is held fixed.
++ */
++#ifndef LOOPVERIFIER_H
++#define LOOPVERIFIER_H
++
++#include <Eigen/Core>
++#include <Eigen/StdVector>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace loopverify
++{
++
++typedef Eigen::Matrix<double, 6, 1> Vec6;
++typedef Eigen::Matrix<double, 6, 6> Mat6;
++typedef std::vector<Eigen::Matrix4d, Eigen::aligned_allocator<Eigen::Matrix4d> > PoseVec;
++
++Eigen::Matrix4d se3Exp(const Vec6 &xi);
++Vec6 se3Log(const Eigen::Matrix4d &T);
++Eigen::Matrix4d inverse(const Eigen::Matrix4d &T);
++
++struct PGOResult
++{
++    PoseVec X;
++    bool converged;
++    int iterations;
++    double cost0, cost;
++};
++
++/** SE(3) pose-graph optimisation, Levenberg-Marquardt, identity information (as rover.py). */
++PGOResult pgo(const PoseVec &X0, const std::vector<std::pair<int, int> > &edges, const PoseVec &Z,
++              int maxIter = 100, double relTol = 1e-10, double stepTol = 1e-10);
++
++struct RoverResult
++{
++    double score;       // RMS position change after SE(3) alignment; +inf if PGO did not converge
++    bool converged;
++    int iterations;
++};
++
++/** X: snapshot Twc in keyframe-id order; T_loop_cur = X_loop^-1 X_cur as measured. */
++RoverResult roverScore(const PoseVec &X, int iCur, int jLoop, const Eigen::Matrix4d &T_loop_cur,
++                       int maxIter = 100);
++
++/** Path length along the estimated keyframe positions between indices i and j. */
++double pathLength(const PoseVec &X, int i, int j);
++
++struct DriftModel
++{
++    std::string kind;   // sqrt | linear | power
++    double a, b;
++    DriftModel() : kind("power"), a(0), b(1) {}
++    double sigma(double L) const;
++};
++
++struct VerifierConfig
++{
++    std::string variant;    // none | V0 | V1 | V2 | V3 | V2+V3
++    double tau0, tauFloor, gamma, chi2;
++    DriftModel scaled;      // model for V1/V2 (sqrt for V1, power for V2)
++    DriftModel trans, rotDeg;   // V3 covariance (translation m, rotation degrees)
++    int maxIter;
++    VerifierConfig() : variant("none"), tau0(0.5), tauFloor(0.5), gamma(0), chi2(16.811893829770927),
++                       maxIter(100) {}
++    /** Read LOOPVERIFY_VERIFIER and LOOPVERIFY_VERIFIER_* from the environment. */
++    static VerifierConfig fromEnv();
++};
++
++struct Decision
++{
++    bool accept;
++    double score, pathLen, mahalanobis, timeMs;
++    bool converged;
++    int iterations;
++};
++
++/**
++ * Decide one loop candidate. T_cm: measured relative pose loop camera -> current camera
++ * (= X_cur^-1 X_loop when the loop is correct).
++ */
++Decision verify(const VerifierConfig &cfg, const PoseVec &X, int iCur, int jLoop, const Eigen::Matrix4d &T_cm);
++
++}   // namespace loopverify
++
++#endif
 diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
-index 5e317dd..e4dc3e4 100644
+index 5e317dd..dafa0e2 100644
 --- a/src/LoopClosing.cc
 +++ b/src/LoopClosing.cc
 @@ -30,6 +30,13 @@
@@ -103,7 +272,7 @@ index 5e317dd..e4dc3e4 100644
  
  
  namespace ORB_SLAM2
-@@ -41,6 +48,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
+@@ -41,6 +48,25 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
      mbStopGBA(false), mpThreadGBA(NULL), mbFixScale(bFixScale), mnFullBAIdx(0)
  {
      mnCovisibilityConsistencyTh = 3;
@@ -115,19 +284,28 @@ index 5e317dd..e4dc3e4 100644
 +    mbNoCorrection = noCorr && std::string(noCorr) == "1";
 +    mnDumpEvent = 0;
 +    mnLastSim3Inliers = 0;
++    mVerifierCfg = loopverify::VerifierConfig::fromEnv();
++    const char* vlog = std::getenv("LOOPVERIFY_VERIFIER_LOG");
++    mVerifierLog = vlog ? std::string(vlog) : std::string();
++    if(mVerifierCfg.variant != "none")
++        std::cout << "loopverify: verifier " << mVerifierCfg.variant << " tau0=" << mVerifierCfg.tau0
++                  << " tau_floor=" << mVerifierCfg.tauFloor << " gamma=" << mVerifierCfg.gamma
++                  << " scaled=" << mVerifierCfg.scaled.kind << "(" << mVerifierCfg.scaled.a << ","
++                  << mVerifierCfg.scaled.b << ") chi2=" << mVerifierCfg.chi2 << std::endl;
 +    if(!mDumpDir.empty())
 +        std::cout << "loopverify: dumping loop candidates to " << mDumpDir
 +                  << (mbNoCorrection ? " (VO mode, loops not applied)" : "") << std::endl;
  }
  
  void LoopClosing::SetTracker(Tracking *pTracker)
-@@ -70,8 +88,17 @@ void LoopClosing::Run()
+@@ -70,8 +96,18 @@ void LoopClosing::Run()
                 // In the stereo/RGBD case s=1
                 if(ComputeSim3())
                 {
 -                   // Perform loop fusion and pose graph optimization
 -                   CorrectLoop();
-+                   if(mbNoCorrection)
++                   const bool accepted = VerifyLoop();
++                   if(mbNoCorrection || !accepted)
 +                   {
 +                       // loopverify VO mode: the candidate was dumped but is never applied.
 +                       mpMatchedKF->SetErase();
@@ -141,7 +319,7 @@ index 5e317dd..e4dc3e4 100644
                 }
              }
          }       
-@@ -249,6 +276,10 @@ bool LoopClosing::ComputeSim3()
+@@ -249,6 +285,10 @@ bool LoopClosing::ComputeSim3()
  
      int nCandidates=0; //candidates with enough matches
  
@@ -152,7 +330,7 @@ index 5e317dd..e4dc3e4 100644
      for(int i=0; i<nInitialCandidates; i++)
      {
          KeyFrame* pKF = mvpEnoughConsistentCandidates[i];
-@@ -259,10 +290,12 @@ bool LoopClosing::ComputeSim3()
+@@ -259,10 +299,12 @@ bool LoopClosing::ComputeSim3()
          if(pKF->isBad())
          {
              vbDiscarded[i] = true;
@@ -165,7 +343,7 @@ index 5e317dd..e4dc3e4 100644
  
          if(nmatches<20)
          {
-@@ -305,6 +338,7 @@ bool LoopClosing::ComputeSim3()
+@@ -305,6 +347,7 @@ bool LoopClosing::ComputeSim3()
              {
                  vbDiscarded[i]=true;
                  nCandidates--;
@@ -173,7 +351,7 @@ index 5e317dd..e4dc3e4 100644
              }
  
              // If RANSAC returns a Sim3, perform a guided matching and optimize with all correspondences
-@@ -324,11 +358,14 @@ bool LoopClosing::ComputeSim3()
+@@ -324,11 +367,14 @@ bool LoopClosing::ComputeSim3()
  
                  g2o::Sim3 gScm(Converter::toMatrix3d(R),Converter::toVector3d(t),s);
                  const int nInliers = Optimizer::OptimizeSim3(mpCurrentKF, pKF, vpMapPointMatches, gScm, 10, mbFixScale);
@@ -188,7 +366,7 @@ index 5e317dd..e4dc3e4 100644
                      mpMatchedKF = pKF;
                      g2o::Sim3 gSmw(Converter::toMatrix3d(pKF->GetRotation()),Converter::toVector3d(pKF->GetTranslation()),1.0);
                      mg2oScw = gScm*gSmw;
-@@ -341,6 +378,53 @@ bool LoopClosing::ComputeSim3()
+@@ -341,6 +387,53 @@ bool LoopClosing::ComputeSim3()
          }
      }
  
@@ -242,7 +420,7 @@ index 5e317dd..e4dc3e4 100644
      if(!bMatch)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -382,6 +466,10 @@ bool LoopClosing::ComputeSim3()
+@@ -382,6 +475,10 @@ bool LoopClosing::ComputeSim3()
              nTotalMatches++;
      }
  
@@ -253,10 +431,65 @@ index 5e317dd..e4dc3e4 100644
      if(nTotalMatches>=40)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -773,4 +861,166 @@ bool LoopClosing::isFinished()
+@@ -773,4 +870,221 @@ bool LoopClosing::isFinished()
  }
  
  
++
++// loopverify (M6): decide the loop found by ComputeSim3 with the configured verifier.
++// The graph is every non-bad keyframe in id order (as in the M2 snapshots). Without a verifier
++// (LOOPVERIFY_VERIFIER unset or "none") every loop is accepted and nothing is computed.
++bool LoopClosing::VerifyLoop()
++{
++    if(mVerifierCfg.variant == "none")
++        return true;
++    std::vector<KeyFrame*> vpKFs = mpMap->GetAllKeyFrames();
++    std::sort(vpKFs.begin(), vpKFs.end(), KeyFrame::lId);
++    loopverify::PoseVec X;
++    int iCur = -1, jLoop = -1;
++    for(size_t k=0; k<vpKFs.size(); k++)
++    {
++        KeyFrame* pKF = vpKFs[k];
++        if(pKF->isBad())
++            continue;
++        if(pKF == mpCurrentKF) iCur = static_cast<int>(X.size());
++        if(pKF == mpMatchedKF) jLoop = static_cast<int>(X.size());
++        Eigen::Matrix4d T = Eigen::Matrix4d::Identity();
++        cv::Mat Twc = pKF->GetPoseInverse();
++        for(int r=0; r<3; r++) for(int c=0; c<4; c++) T(r,c) = Twc.at<float>(r,c);
++        X.push_back(T);
++    }
++    g2o::Sim3 gSmw(Converter::toMatrix3d(mpMatchedKF->GetRotation()),
++                   Converter::toVector3d(mpMatchedKF->GetTranslation()), 1.0);
++    g2o::Sim3 gScm = mg2oScw * gSmw.inverse();
++    Eigen::Matrix4d Tcm = Eigen::Matrix4d::Identity();
++    Tcm.block<3,3>(0,0) = gScm.rotation().toRotationMatrix();
++    Tcm.block<3,1>(0,3) = gScm.translation();
++    loopverify::Decision d;
++    if(iCur < 0 || jLoop < 0)
++    {
++        d.accept = false; d.score = d.pathLen = d.mahalanobis = d.timeMs = -1; d.converged = false; d.iterations = 0;
++    }
++    else
++        d = loopverify::verify(mVerifierCfg, X, iCur, jLoop, Tcm);
++    if(!mVerifierLog.empty())
++    {
++        const bool header = !std::ifstream(mVerifierLog.c_str()).good();
++        std::ofstream f(mVerifierLog.c_str(), std::ios::app);
++        f << std::setprecision(17);
++        if(header)
++            f << "cur_kf_id,cur_t,loop_kf_id,loop_t,n_kf,variant,score,converged,pgo_iters,path_len_m,"
++                 "mahalanobis,accept,time_ms\n";
++        f << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << "," << mpMatchedKF->mnId << ","
++          << mpMatchedKF->mTimeStamp << "," << X.size() << "," << mVerifierCfg.variant << "," << d.score << ","
++          << d.converged << "," << d.iterations << "," << d.pathLen << "," << d.mahalanobis << ","
++          << d.accept << "," << d.timeMs << "\n";
++    }
++    std::cout << "loopverify: loop " << mpCurrentKF->mnId << "->" << mpMatchedKF->mnId << " "
++              << (d.accept ? "ACCEPTED" : "rejected") << " score=" << d.score << " L=" << d.pathLen
++              << " t=" << d.timeMs << "ms" << std::endl;
++    return d.accept;
++}
 +
 +// loopverify: write one candidate row and a snapshot of all keyframe poses.
 +void LoopClosing::DumpCandidate(int nTotalMatches)
@@ -420,3 +653,343 @@ index 5e317dd..e4dc3e4 100644
 +}
 +
  } //namespace ORB_SLAM
+diff --git a/src/LoopVerifier.cc b/src/LoopVerifier.cc
+new file mode 100644
+index 0000000..8e7a58e
+--- /dev/null
++++ b/src/LoopVerifier.cc
+@@ -0,0 +1,334 @@
++/**
++ * loopverify: see include/LoopVerifier.h. Port of the Python reference implementation;
++ * every numeric choice (LM schedule, convergence tests, small-angle branches) follows it.
++ */
++#include "LoopVerifier.h"
++
++#include <Eigen/Geometry>
++#include <Eigen/SVD>
++#include <Eigen/Sparse>
++#include <Eigen/SparseCholesky>
++
++#include <algorithm>
++#include <chrono>
++#include <cmath>
++#include <cstdlib>
++#include <limits>
++
++namespace loopverify
++{
++
++typedef Eigen::Matrix3d Mat3;
++typedef Eigen::Vector3d Vec3;
++
++static Mat3 hat(const Vec3 &v)
++{
++    Mat3 O;
++    O << 0, -v(2), v(1), v(2), 0, -v(0), -v(1), v(0), 0;
++    return O;
++}
++
++static Mat3 so3Exp(const Vec3 &phi)
++{
++    const double th = phi.norm();
++    const Mat3 K = hat(phi);
++    double A, B;
++    if(th < 1e-6) { A = 1.0 - th * th / 6.0; B = 0.5 - th * th / 24.0; }
++    else { A = std::sin(th) / th; B = (1 - std::cos(th)) / (th * th); }
++    return Mat3::Identity() + A * K + B * K * K;
++}
++
++static Vec3 so3Log(const Mat3 &R)
++{
++    double c = (R.trace() - 1.0) / 2.0;
++    c = std::max(-1.0, std::min(1.0, c));
++    const double th = std::acos(c);
++    const Vec3 w(R(2, 1) - R(1, 2), R(0, 2) - R(2, 0), R(1, 0) - R(0, 1));
++    if(th < 1e-6)
++        return 0.5 * w;
++    if(th > M_PI - 1e-4)
++    {
++        const Mat3 M = (R + Mat3::Identity()) / 2.0;
++        int k;
++        M.diagonal().maxCoeff(&k);
++        Vec3 axis = M.col(k);
++        axis.normalize();
++        return axis * th;
++    }
++    return (th / (2 * std::sin(th))) * w;
++}
++
++static Mat3 Vmat(const Vec3 &phi)
++{
++    const double th = phi.norm();
++    const Mat3 K = hat(phi);
++    double B, C;
++    if(th < 1e-6) { B = 0.5 - th * th / 24.0; C = 1.0 / 6.0 - th * th / 120.0; }
++    else { B = (1 - std::cos(th)) / (th * th); C = (th - std::sin(th)) / (th * th * th); }
++    return Mat3::Identity() + B * K + C * K * K;
++}
++
++Eigen::Matrix4d se3Exp(const Vec6 &xi)
++{
++    Eigen::Matrix4d T = Eigen::Matrix4d::Identity();
++    const Vec3 phi = xi.tail<3>();
++    T.block<3, 3>(0, 0) = so3Exp(phi);
++    T.block<3, 1>(0, 3) = Vmat(phi) * xi.head<3>();
++    return T;
++}
++
++Vec6 se3Log(const Eigen::Matrix4d &T)
++{
++    const Vec3 phi = so3Log(T.block<3, 3>(0, 0));
++    Vec6 xi;
++    xi.head<3>() = Vmat(phi).partialPivLu().solve(Vec3(T.block<3, 1>(0, 3)));
++    xi.tail<3>() = phi;
++    return xi;
++}
++
++Eigen::Matrix4d inverse(const Eigen::Matrix4d &T)
++{
++    Eigen::Matrix4d Ti = Eigen::Matrix4d::Identity();
++    const Mat3 Rt = T.block<3, 3>(0, 0).transpose();
++    Ti.block<3, 3>(0, 0) = Rt;
++    Ti.block<3, 1>(0, 3) = -Rt * T.block<3, 1>(0, 3);
++    return Ti;
++}
++
++static Mat6 adjoint(const Eigen::Matrix4d &T)
++{
++    const Mat3 R = T.block<3, 3>(0, 0);
++    Mat6 A = Mat6::Zero();
++    A.block<3, 3>(0, 0) = R;
++    A.block<3, 3>(0, 3) = hat(T.block<3, 1>(0, 3)) * R;
++    A.block<3, 3>(3, 3) = R;
++    return A;
++}
++
++static Mat6 adSmall(const Vec6 &xi)
++{
++    Mat6 A = Mat6::Zero();
++    A.block<3, 3>(0, 0) = hat(xi.tail<3>());
++    A.block<3, 3>(0, 3) = hat(xi.head<3>());
++    A.block<3, 3>(3, 3) = hat(xi.tail<3>());
++    return A;
++}
++
++static double cost(const PoseVec &X, const std::vector<std::pair<int, int> > &E, const PoseVec &Zinv)
++{
++    double c = 0;
++    for(size_t k = 0; k < E.size(); k++)
++        c += se3Log(Zinv[k] * inverse(X[E[k].first]) * X[E[k].second]).squaredNorm();
++    return 0.5 * c;
++}
++
++PGOResult pgo(const PoseVec &X0, const std::vector<std::pair<int, int> > &E, const PoseVec &Z,
++              int maxIter, double relTol, double stepTol)
++{
++    PGOResult res;
++    PoseVec X = X0;
++    const int n = static_cast<int>(X.size());
++    const int m = static_cast<int>(E.size());
++    PoseVec Zinv(m);
++    for(int k = 0; k < m; k++)
++        Zinv[k] = inverse(Z[k]);
++    const int dim = 6 * (n - 1);     // pose 0 fixed
++    double c = cost(X, E, Zinv);
++    res.cost0 = c;
++    double lam = 1e-6;
++    bool converged = false;
++    int it = 0;
++    Eigen::SimplicialLDLT<Eigen::SparseMatrix<double> > solver;
++    bool analysed = false;
++    for(it = 1; it <= maxIter; it++)
++    {
++        std::vector<Eigen::Triplet<double> > trip;
++        trip.reserve(static_cast<size_t>(m) * 4 * 36);
++        Eigen::VectorXd g = Eigen::VectorXd::Zero(dim);
++        for(int k = 0; k < m; k++)
++        {
++            const int a = E[k].first, b = E[k].second;
++            const Vec6 r = se3Log(Zinv[k] * inverse(X[a]) * X[b]);
++            const Mat6 Jrinv = Mat6::Identity() + 0.5 * adSmall(r);
++            const Mat6 Jb = Jrinv;
++            const Mat6 Ja = -Jrinv * adjoint(inverse(X[b]) * X[a]);
++            const int ia = 6 * (a - 1), ib = 6 * (b - 1);
++            const Mat6 *J[2] = {&Ja, &Jb};
++            const int idx[2] = {ia, ib};
++            for(int u = 0; u < 2; u++)
++            {
++                if(idx[u] < 0) continue;
++                g.segment<6>(idx[u]) += J[u]->transpose() * r;
++                for(int v = 0; v < 2; v++)
++                {
++                    if(idx[v] < 0) continue;
++                    const Mat6 B = J[u]->transpose() * (*J[v]);
++                    for(int p = 0; p < 6; p++)
++                        for(int q = 0; q < 6; q++)
++                            trip.push_back(Eigen::Triplet<double>(idx[u] + p, idx[v] + q, B(p, q)));
++                }
++            }
++        }
++        Eigen::SparseMatrix<double> H(dim, dim);
++        H.setFromTriplets(trip.begin(), trip.end());
++        const Eigen::VectorXd hd = H.diagonal();
++        bool improved = false;
++        double newCost = c;
++        PoseVec Xn;
++        Eigen::VectorXd dx;
++        for(int t = 0; t < 10; t++)
++        {
++            Eigen::SparseMatrix<double> A = H;
++            for(int d = 0; d < dim; d++)
++                A.coeffRef(d, d) += lam * (hd(d) + 1e-12);
++            if(!analysed) { solver.analyzePattern(A); analysed = true; }
++            solver.factorize(A);
++            dx = solver.solve(-g);
++            Xn = X;
++            for(int i = 1; i < n; i++)
++                Xn[i] = X[i] * se3Exp(dx.segment<6>(6 * (i - 1)));
++            newCost = cost(Xn, E, Zinv);
++            if(solver.info() == Eigen::Success && newCost <= c) { improved = true; break; }
++            lam *= 10;
++        }
++        if(!improved) { converged = true; break; }
++        const double rel = (c - newCost) / std::max(c, 1e-300);
++        X.swap(Xn);
++        c = newCost;
++        lam = std::max(lam / 10, 1e-12);
++        if(rel < relTol || dx.cwiseAbs().maxCoeff() < stepTol || c < 1e-20) { converged = true; break; }
++    }
++    res.X = X;
++    res.converged = converged;
++    res.iterations = std::min(it, maxIter);
++    res.cost = c;
++    return res;
++}
++
++RoverResult roverScore(const PoseVec &X, int iCur, int jLoop, const Eigen::Matrix4d &T_loop_cur, int maxIter)
++{
++    const int n = static_cast<int>(X.size());
++    std::vector<std::pair<int, int> > E;
++    PoseVec Z;
++    for(int k = 0; k + 1 < n; k++)
++    {
++        E.push_back(std::make_pair(k, k + 1));
++        Z.push_back(inverse(X[k]) * X[k + 1]);
++    }
++    E.push_back(std::make_pair(jLoop, iCur));
++    Z.push_back(T_loop_cur);
++    const PGOResult p = pgo(X, E, Z, maxIter);
++    // Umeyama, SE(3): align optimised positions (src) to the original ones (dst).
++    Eigen::Matrix3Xd src(3, n), dst(3, n);
++    for(int i = 0; i < n; i++)
++    {
++        src.col(i) = p.X[i].block<3, 1>(0, 3);
++        dst.col(i) = X[i].block<3, 1>(0, 3);
++    }
++    const Vec3 ms = src.rowwise().mean(), md = dst.rowwise().mean();
++    const Eigen::Matrix3Xd xs = src.colwise() - ms, xd = dst.colwise() - md;
++    const Mat3 cov = xd * xs.transpose() / n;
++    Eigen::JacobiSVD<Mat3> svd(cov, Eigen::ComputeFullU | Eigen::ComputeFullV);
++    Mat3 S = Mat3::Identity();
++    if(svd.matrixU().determinant() * svd.matrixV().determinant() < 0)
++        S(2, 2) = -1;
++    const Mat3 R = svd.matrixU() * S * svd.matrixV().transpose();
++    const Vec3 t = md - R * ms;
++    const double rms = std::sqrt(((dst - ((R * src).colwise() + t)).colwise().squaredNorm()).mean());
++    RoverResult r;
++    r.converged = p.converged;
++    r.iterations = p.iterations;
++    r.score = p.converged ? rms : std::numeric_limits<double>::infinity();
++    return r;
++}
++
++double pathLength(const PoseVec &X, int i, int j)
++{
++    const int lo = std::min(i, j), hi = std::max(i, j);
++    double L = 0;
++    for(int k = lo; k < hi; k++)
++        L += (X[k + 1].block<3, 1>(0, 3) - X[k].block<3, 1>(0, 3)).norm();
++    return L;
++}
++
++double DriftModel::sigma(double L) const
++{
++    L = std::max(L, 0.0);
++    if(kind == "sqrt") return a * std::sqrt(L);
++    if(kind == "linear") return a * L;
++    return a * std::pow(L, b);
++}
++
++static double envD(const char *name, double def)
++{
++    const char *v = std::getenv(name);
++    return v ? std::atof(v) : def;
++}
++
++static DriftModel envModel(const char *prefix, const DriftModel &def)
++{
++    DriftModel m = def;
++    const std::string p(prefix);
++    const char *k = std::getenv((p + "_KIND").c_str());
++    if(k) m.kind = k;
++    m.a = envD((p + "_A").c_str(), m.a);
++    m.b = envD((p + "_B").c_str(), m.b);
++    return m;
++}
++
++VerifierConfig VerifierConfig::fromEnv()
++{
++    VerifierConfig c;
++    const char *v = std::getenv("LOOPVERIFY_VERIFIER");
++    if(v) c.variant = v;
++    c.tau0 = envD("LOOPVERIFY_TAU0", c.tau0);
++    c.tauFloor = envD("LOOPVERIFY_TAU_FLOOR", c.tauFloor);
++    c.gamma = envD("LOOPVERIFY_GAMMA", c.gamma);
++    c.chi2 = envD("LOOPVERIFY_CHI2", c.chi2);
++    c.maxIter = static_cast<int>(envD("LOOPVERIFY_MAX_ITER", c.maxIter));
++    c.scaled = envModel("LOOPVERIFY_SCALED", c.scaled);
++    c.trans = envModel("LOOPVERIFY_TRANS", c.trans);
++    c.rotDeg = envModel("LOOPVERIFY_ROT", c.rotDeg);
++    return c;
++}
++
++Decision verify(const VerifierConfig &cfg, const PoseVec &X, int iCur, int jLoop, const Eigen::Matrix4d &T_cm)
++{
++    const std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
++    Decision d;
++    d.pathLen = pathLength(X, iCur, jLoop);
++    d.score = std::numeric_limits<double>::quiet_NaN();
++    d.mahalanobis = std::numeric_limits<double>::quiet_NaN();
++    d.converged = false;
++    d.iterations = 0;
++    const std::string &v = cfg.variant;
++    const bool needRover = (v == "V0" || v == "V1" || v == "V2" || v == "V2+V3");
++    const bool needV3 = (v == "V3" || v == "V2+V3");
++    bool roverOk = true, v3Ok = true;
++    if(needV3)
++    {
++        const Vec6 r = se3Log(inverse(inverse(X[iCur]) * X[jLoop]) * T_cm);
++        const double st = cfg.trans.sigma(d.pathLen);
++        const double sr = cfg.rotDeg.sigma(d.pathLen) * M_PI / 180.0;
++        const double vt = st * st / 3.0, vr = sr * sr / 3.0;
++        d.mahalanobis = r.head<3>().squaredNorm() / vt + r.tail<3>().squaredNorm() / vr;
++        v3Ok = d.mahalanobis <= cfg.chi2;
++    }
++    if(needRover && (v != "V2+V3" || v3Ok))
++    {
++        const RoverResult rr = roverScore(X, iCur, jLoop, inverse(T_cm), cfg.maxIter);
++        d.score = rr.score;
++        d.converged = rr.converged;
++        d.iterations = rr.iterations;
++        if(v == "V0") roverOk = rr.converged && rr.score <= cfg.tau0;
++        else roverOk = rr.converged && rr.score <= cfg.gamma * cfg.scaled.sigma(d.pathLen) + cfg.tauFloor;
++    }
++    if(v == "none") d.accept = true;
++    else if(v == "V3") d.accept = v3Ok;
++    else if(v == "V2+V3") d.accept = v3Ok && roverOk && d.converged;
++    else d.accept = roverOk;
++    d.timeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++    return d;
++}
++
++}   // namespace loopverify
