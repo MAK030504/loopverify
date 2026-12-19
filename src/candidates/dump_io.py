@@ -89,7 +89,8 @@ def gt_at(gt: Trajectory, t: float, max_dt: float = 0.02) -> int | None:
     return best if abs(gt.t[best] - t) <= max_dt else None
 
 
-def candidate_row(c: Candidate, gt: Trajectory | None, tol: Tolerance | None, score_fn) -> dict:
+def candidate_row(c: Candidate, gt: Trajectory | None, tol: Tolerance | None, score_fn,
+                  gt_max_dt: float = 0.02) -> dict:
     i, j = c.i_cur, c.j_loop
     lo, hi = min(i, j), max(i, j)
     P = c.X[:, :3, 3]
@@ -102,7 +103,7 @@ def candidate_row(c: Candidate, gt: Trajectory | None, tol: Tolerance | None, sc
                rover_score=sc.score, rover_converged=int(sc.converged), rover_pgo_iters=sc.pgo.iterations,
                gt_dist_m="", gt_angle_deg="", gt_dt_s="", gt_label="", gt_matched=0)
     if gt is not None and tol is not None:
-        a, b = gt_at(gt, c.loop_t), gt_at(gt, c.cur_t)
+        a, b = gt_at(gt, c.loop_t, gt_max_dt), gt_at(gt, c.cur_t, gt_max_dt)
         if a is not None and b is not None:
             from labels.gt_labeller import label_pairs, pair_errors
             dp, da, dt = pair_errors(gt, [a], [b])

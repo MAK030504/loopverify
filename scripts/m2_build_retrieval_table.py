@@ -65,6 +65,7 @@ def main(cfg_path):
     workers = int(cfg.get("workers", max(1, (os.cpu_count() or 2) - 2)))
     C = GT_TO_CAMERA[cfg["gt_to_camera"]] if cfg.get("gt_to_camera") else None
     limit = cfg.get("max_attempts")   # optional, for quick development runs
+    gt_dt = float(cfg.get("gt_max_dt_s", 0.02))   # largest |t_kf - t_GT| for a GT match
 
     cands = load_retrieval_candidates(dump)
     selftest = load_retrieval_candidates(dump, "retrieval_selftest.csv")
@@ -112,7 +113,7 @@ def main(cfg_path):
                        rover_time_ms="", gt_dist_m="", gt_angle_deg="", gt_dt_s="", gt_label="", gt_matched=0,
                        gt_rel_err_t_m="", gt_rel_err_r_deg="")
             if gt is not None:
-                a, b = gt_at(gt, c.cand_t), gt_at(gt, c.cur_t)
+                a, b = gt_at(gt, c.cand_t, gt_dt), gt_at(gt, c.cur_t, gt_dt)
                 if a is not None and b is not None:
                     dp, da, dt = pair_errors(gt, [a], [b])
                     row.update(gt_dist_m=float(dp[0]), gt_angle_deg=float(da[0]), gt_dt_s=float(dt[0]),

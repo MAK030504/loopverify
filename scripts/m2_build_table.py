@@ -39,7 +39,9 @@ def main(cfg_path):
         times.append(time.perf_counter() - t0)
         return s
 
-    rows = [candidate_row(c, gt, tol, score) for c in cands]
+    # gt_max_dt_s: largest |t_keyframe - t_GT| for a GT match; default 0.02 s (120 Hz Warehouse GT).
+    gt_dt = float(cfg.get("gt_max_dt_s", 0.02))
+    rows = [candidate_row(c, gt, tol, score, gt_dt) for c in cands]
     write_table(rows, out / "candidates_table.csv")
     lab = [r for r in rows if r["gt_matched"]]
     summary = dict(

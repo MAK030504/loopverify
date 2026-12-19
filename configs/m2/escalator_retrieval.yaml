@@ -1,0 +1,14 @@
+# M2: retrieval-stage candidate table (LOG.md M2.9 design) for FusionPortable 20220216_escalator_day.
+experiment: m2_escalator_retrieval
+dump_dir: results/m2/escalator_vo/candidates
+gt_path: data/fusionportable/20220216_escalator_day/groundtruth.tum   # separate GT file, LOG M1.1/M1.9
+# The GT body frame is not stated by FusionPortable (LOG M1.9), so no GT-to-camera transform:
+# place labels only (distance and relative angle barely depend on the body frame); gt_rel_err is not computed.
+gt_to_camera: null
+# GT is 10 Hz and not synchronised with the images: match within half its period.
+gt_max_dt_s: 0.05
+# Development tolerance only. Final tolerances are chosen on validation data (D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 30.0}
+rover: {with_scale: false, odo_info: identity, loop_info: identity, min_inliers: 6, max_iter: 100}
+seed: 0
+out_dir: results/m2/escalator_vo/retrieval_table
