@@ -1,0 +1,13 @@
+# M2: retrieval-stage candidate table (LOG.md M2.9) for CSE Warehouse static_warehouse_robot1.
+experiment: m2_warehouse_robot1_retrieval
+dump_dir: results/m2/warehouse_robot1_vo/candidates
+gt_path: data/cse/static_warehouse_robot1/groundtruth.tum   # /carter1/gt_pose, left camera frame
+# GT camera frame is y up, z backward; rotate 180 deg about x to ORB-SLAM2's camera frame (LOG.md M2.9).
+gt_to_camera: rx180
+# Development tolerance only. Final tolerances are chosen on validation data (D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 30.0}
+# min_inliers: smallest PnP inlier count for which a candidate has a usable relative pose.
+# 6 = the PnP minimum used in the dumper; any higher threshold is chosen on validation data.
+rover: {with_scale: false, odo_info: identity, loop_info: identity, min_inliers: 6, max_iter: 100}
+seed: 0
+out_dir: results/m2/warehouse_robot1_vo/retrieval_table

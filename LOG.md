@@ -107,6 +107,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV10 | Candidates are dumped from ORB-SLAM2 run in VO mode (loops never applied) | Fixed, reproducible candidate set for all verifiers; spec does not say (M2.1) |
 | DEV11 | ROVER graph, information matrices and solver chosen by me | Not specified in the paper; GTSAM unavailable on Python 3.13 (M2.2) |
 | DEV12 | Warehouse ORB-SLAM2 settings: `Camera.RGB` 0 instead of 1, identity rectification added | JPEGs decode as BGR; ORB-SLAM2 stereo example needs rectification blocks (M2.6) |
+| DEV13 | Candidates taken from ORB-SLAM2's loop retrieval (before its geometric verification), relative pose from brute-force matching + PnP RANSAC | ORB-SLAM2's own verification leaves no candidates on MH_01 or Warehouse robot1; user decision D9 (M2.9) |
 
 ---
 
@@ -304,3 +305,52 @@ Run: `IMAGE=loopverify/orbslam2:m2 DUMP=1 VO=1 VIEWER=0 VOLUME=1 EXT=.jpg bash s
 - **Outcome (negative):** on this sequence ORB-SLAM2's own first geometric check rejects every retrieved candidate, and all of them are false by GT (consistent with M1.8: no same-direction revisits). So with candidates taken where M2.1 takes them (after geometric verification, as ROVER's Alg. 2 assumes), **there is nothing left for any verifier (V0–V3) to accept or reject** on Warehouse robot1. The same happened on MH_01 (M2.5). The M2 candidate table is therefore empty for both sequences; `m2_build_table.py` was not run.
 - **Not known:** how ROVER obtained the Warehouse candidates in its Table I (DBoW recall 76.92 % there); the paper does not say how DBoW candidates are geometrically checked before ROVER scores them. This is a design question for the user (asked 2026-12-19), not decided here.
 - The bag `data/cse/raw/static_warehouse_robot1.bag` is kept for now (213 GB free on D:); D7 says delete after extraction, which will be done before the Escalator download if space is needed.
+
+### M2.9 Retrieval-stage candidates (user decision D9, 2026-12-19)
+
+**Decision D9 (user):** take loop candidates from ORB-SLAM2's loop retrieval, *before* its geometric verification, and estimate each candidate's relative pose from the stereo data. **Deviation DEV13:** the spec and ROVER (Alg. 2) assume candidates after geometric verification; with ORB-SLAM2's own verification no candidate survives on MH_01 or Warehouse robot1 (M2.5, M2.8), so the verifiers would have nothing to judge.
+
+**Patch** (`env/patches/0002-loopverify-candidate-dump.patch`, image `loopverify/orbslam2:m2`):
+- For every consistent DBoW2 candidate of each `ComputeSim3` call: brute-force descriptor matching between the candidate keyframe's map points and the current keyframe's keypoints (Hamming distance <= 100 = `ORBmatcher::TH_HIGH`, ratio test 0.8, one map point per keypoint), then `cv::solvePnPRansac` (OpenCV 3.2, iterative, 300 iterations, 4 px, confidence 0.99, needs >= 6 matches) on the map points expressed in the candidate camera. Output `retrieval_candidates.csv`: match counts, inliers, `pose_ok`, T_cm (candidate camera -> current camera). These fixed values were chosen once, not tuned; the minimum inlier count for a usable pose is a config value (`rover.min_inliers`, 6 here) to be set on validation data.
+- `kf_pose_log.csv`: at each attempt, every keyframe pose that changed since it was last logged (and keyframes that became bad). Replaying it (`src/candidates/retrieval_io.py: replay_snapshots`) gives the exact keyframe trajectory at each attempt, without a full snapshot per candidate. Unit tests in `tests/test_retrieval_io.py`.
+- **Positive control** `retrieval_selftest.csv`: the same matching + PnP against the current keyframe's best covisible keyframe, whose relative pose is known from tracking.
+- Table: `scripts/m2_build_retrieval_table.py` (ROVER on the replayed trajectory, 6 worker processes; GT label; relative-pose error against GT when `gt_to_camera` is set).
+
+**Positive control (matching, PnP and pose conventions are correct):**
+
+| | MH_01 | Warehouse robot1 |
+|---|---|---|
+| control pairs (skipped: keyframe newer than the pose log) | 422 (10) | 3,084 (116) |
+| with a pose (>= 6 inliers) | 422 | 3,084 |
+| inliers, median | 216 | 197 |
+| distance between the two keyframes, median | 0.084 m | 0.030 m |
+| PnP vs tracking error, median / 90th pct | 1.6 / 3.4 cm, 0.20 / 0.38 deg | 0.7 / 1.4 cm, 0.11 / 0.22 deg |
+
+Limitation: the control keyframes are only centimetres apart, so it checks correctness, not robustness to large viewpoint changes.
+
+**GT camera frame on CSE (finding).** The GT pose frame (`carter1/carter_camera_stereo_left`) has y up and z backward, i.e. ORB-SLAM2's camera frame (x right, y down, z forward) rotated 180 deg about x (consistent with Isaac Sim's camera convention; that is my inference). Check on 2,000 random pairs 10 s apart of the Warehouse run: relative-pose disagreement between ORB-SLAM2 and GT, median 8.32 m / 10.3 deg without the rotation, **0.013 m / 0.21 deg with it**. Config key `gt_to_camera: rx180`. Earlier results are not affected: GT labels use distances and relative angles, which a fixed rotation does not change, and evo's ATE aligns positions only.
+
+**MH_01 (development check):** 765 retrieval candidates in 427 attempts, all false by GT (2 m / 30 deg / 30 s); 1 has a PnP pose (5 inliers, below 6); nothing to score.
+
+**Warehouse robot1:**
+
+| | count |
+|---|---|
+| retrieval candidates (attempts) | 7,259 (3,106) |
+| false by GT place label (2 m / 30 deg / 30 s) | 7,259 (all) |
+| PnP pose found | 166 |
+| ... with >= 6 inliers (scored by ROVER) | 128 |
+| PnP inliers: median / 99th pct / max | 0 / 7.4 / 17 |
+| posed candidates whose relative pose is correct (<= 0.5 m and 5 deg from GT) | 3 (1 with >= 6 inliers) |
+| posed candidates, relative-pose error vs GT: median | 34.6 m, 88.7 deg |
+| ROVER (tau = 0.5) accepts | **1 of 128** |
+| ... rejects by score > 0.5 | 84 (converged scores: median 12.7, 10th pct 8.3) |
+| ... rejects because PGO did not converge in 100 iterations | 43 |
+
+- **The one candidate ROVER accepts has a correct relative pose** (keyframes 258 -> 435, 8.45 m apart on the same straight aisle, same heading, 19.7 s apart; PnP 8.445 m vs GT 8.455 m; ROVER score 0.0065). It is "false" only by the place label (8.45 m > 2 m, 19.7 s < 30 s). So on this sequence ROVER rejects every wrong constraint and accepts the one correct one.
+- **Label question:** a candidate can be a wrong *place* (not a revisit) but still a correct *constraint*. The table now has both: `gt_label` (place) and `gt_rel_err_t_m` / `gt_rel_err_r_deg` (constraint error). Which one defines "true" for the evaluation is not decided; to be settled with the tolerances on validation data (D4).
+- **Not converging is a solver setting, not ROVER's rule:** the paper rejects if PGO "does not converge" but gives no iteration limit. Effect of a higher limit on the 43 cases: see the next entry.
+- **Runtime:** Python ROVER on graphs of 200-4,709 keyframes takes a median of **16.6 s per candidate** (6 processes: 6 min wall for 128). Fine offline; it will matter for E5 and if candidate counts grow.
+
+**Incident: M0 smoke-test trajectory overwritten.** The first MH_01 run of the new dumper used `scripts/run_orbslam2_euroc.sh` without an output folder, and its default is `results/m0_smoke/MH_01_easy`, so the M0 `CameraTrajectory.txt` and `orbslam2.log` were overwritten (the M0 ATE result `ape_se3.zip` and `groundtruth.tum` were not). The `loopverify/orbslam2:m0` tag no longer exists (replaced by later rebuilds). Regenerated with `loopverify/orbslam2:m2` and no `LOOPVERIFY_*` variables, which runs only stock code paths: **ATE RMSE 0.0385 m** (M0: 0.039 m; threads make runs nondeterministic), 0 loops detected, saved as `ape_se3_rerun.zip`. The script now refuses `DUMP=1` or `VO=1` without an explicit output folder, and defaults to the m2 image.
+- Build command for the image (missing from the notes): `docker build -f env/Dockerfile.orbslam2 --build-arg BASE_IMAGE=ubuntu:18.04@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98 -t loopverify/orbslam2:m2 env`.

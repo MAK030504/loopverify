@@ -14,7 +14,12 @@ SEQ="${1:-MH_01_easy}"
 # ORB-SLAM2 ships timestamp lists named MH01.txt, V101.txt, ...
 TS="$(echo "$SEQ" | sed -E 's/^(MH|V[12])_?0?([0-9])_.*/\1\2/; s/^MH([0-9])$/MH0\1/; s/^V([12])([0-9])$/V\10\2/')"
 OUT="${2:-results/m0_smoke/${SEQ}}"
-IMAGE="${IMAGE:-loopverify/orbslam2:m0}"
+# Guard: a dump or VO run must not overwrite the M0 smoke-test outputs (LOG.md M2.9).
+if { [ "${DUMP:-0}" = 1 ] || [ "${VO:-0}" = 1 ]; } && [ -z "${2:-}" ]; then
+    echo "DUMP=1 / VO=1 need an explicit OUT_DIR (second argument)" >&2; exit 2
+fi
+# The m0 tag was replaced by later rebuilds; m2 with no LOOPVERIFY_* variables runs stock code paths.
+IMAGE="${IMAGE:-loopverify/orbslam2:m2}"
 mkdir -p "$REPO/$OUT"
 ENVS=()
 if [ "${DUMP:-0}" = 1 ]; then rm -rf "$REPO/$OUT/candidates"; mkdir -p "$REPO/$OUT/candidates"; ENVS+=(-e LOOPVERIFY_DUMP_DIR=/out/candidates); fi

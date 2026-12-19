@@ -44,10 +44,19 @@ index 6bc09c5..b6ca4d4 100644
              ss >> t;
              vTimeStamps.push_back(t/1e9);
 diff --git a/include/LoopClosing.h b/include/LoopClosing.h
-index 7eb0416..b8c483f 100644
+index 7eb0416..c3bacdd 100644
 --- a/include/LoopClosing.h
 +++ b/include/LoopClosing.h
-@@ -144,6 +144,15 @@ protected:
+@@ -30,6 +30,8 @@
+ #include "KeyFrameDatabase.h"
+ 
+ #include <thread>
++#include <map>
++#include <set>
+ #include <mutex>
+ #include "Thirdparty/g2o/g2o/types/types_seven_dof_expmap.h"
+ 
+@@ -144,6 +146,28 @@ protected:
  
  
      bool mnFullBAIdx;
@@ -60,14 +69,27 @@ index 7eb0416..b8c483f 100644
 +    bool mbNoCorrection;
 +    int mnDumpEvent;
 +    int mnLastSim3Inliers;
++
++    // loopverify: retrieval-stage candidates (before ORB-SLAM2's geometric verification).
++    // For every consistent DBoW2 candidate: brute-force descriptor matches between the candidate
++    // keyframe's map points and the current keyframe's keypoints, then PnP RANSAC for the relative
++    // pose (candidate camera -> current camera). Written to retrieval_candidates.csv.
++    // Keyframe poses are logged only when they change (kf_pose_log.csv), so the exact keyframe
++    // trajectory at each attempt can be rebuilt offline.
++    // file: retrieval_candidates.csv, or retrieval_selftest.csv for the positive control
++    // (best covisible keyframe of the current keyframe, whose relative pose is known from tracking).
++    void DumpRetrievalCandidate(KeyFrame* pKF, int nBow, const std::string& file);
++    void LogKeyFramePoses();
++    std::map<long unsigned int, cv::Mat> mLoggedTwc;
++    std::set<long unsigned int> mLoggedBad;
  };
  
  } //namespace ORB_SLAM
 diff --git a/src/LoopClosing.cc b/src/LoopClosing.cc
-index 5e317dd..22ce456 100644
+index 5e317dd..e4dc3e4 100644
 --- a/src/LoopClosing.cc
 +++ b/src/LoopClosing.cc
-@@ -30,6 +30,11 @@
+@@ -30,6 +30,13 @@
  
  #include<mutex>
  #include<thread>
@@ -75,11 +97,13 @@ index 5e317dd..22ce456 100644
 +#include<fstream>
 +#include<iomanip>
 +#include<algorithm>
-+#include<algorithm>
++#include<map>
++#include<set>
++#include<opencv2/calib3d/calib3d.hpp>
  
  
  namespace ORB_SLAM2
-@@ -41,6 +46,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
+@@ -41,6 +48,17 @@ LoopClosing::LoopClosing(Map *pMap, KeyFrameDatabase *pDB, ORBVocabulary *pVoc,
      mbStopGBA(false), mpThreadGBA(NULL), mbFixScale(bFixScale), mnFullBAIdx(0)
  {
      mnCovisibilityConsistencyTh = 3;
@@ -97,7 +121,7 @@ index 5e317dd..22ce456 100644
  }
  
  void LoopClosing::SetTracker(Tracking *pTracker)
-@@ -70,8 +86,17 @@ void LoopClosing::Run()
+@@ -70,8 +88,17 @@ void LoopClosing::Run()
                 // In the stereo/RGBD case s=1
                 if(ComputeSim3())
                 {
@@ -117,7 +141,7 @@ index 5e317dd..22ce456 100644
                 }
              }
          }       
-@@ -249,6 +274,10 @@ bool LoopClosing::ComputeSim3()
+@@ -249,6 +276,10 @@ bool LoopClosing::ComputeSim3()
  
      int nCandidates=0; //candidates with enough matches
  
@@ -128,7 +152,7 @@ index 5e317dd..22ce456 100644
      for(int i=0; i<nInitialCandidates; i++)
      {
          KeyFrame* pKF = mvpEnoughConsistentCandidates[i];
-@@ -259,10 +288,12 @@ bool LoopClosing::ComputeSim3()
+@@ -259,10 +290,12 @@ bool LoopClosing::ComputeSim3()
          if(pKF->isBad())
          {
              vbDiscarded[i] = true;
@@ -141,7 +165,7 @@ index 5e317dd..22ce456 100644
  
          if(nmatches<20)
          {
-@@ -305,6 +336,7 @@ bool LoopClosing::ComputeSim3()
+@@ -305,6 +338,7 @@ bool LoopClosing::ComputeSim3()
              {
                  vbDiscarded[i]=true;
                  nCandidates--;
@@ -149,7 +173,7 @@ index 5e317dd..22ce456 100644
              }
  
              // If RANSAC returns a Sim3, perform a guided matching and optimize with all correspondences
-@@ -324,11 +356,14 @@ bool LoopClosing::ComputeSim3()
+@@ -324,11 +358,14 @@ bool LoopClosing::ComputeSim3()
  
                  g2o::Sim3 gScm(Converter::toMatrix3d(R),Converter::toVector3d(t),s);
                  const int nInliers = Optimizer::OptimizeSim3(mpCurrentKF, pKF, vpMapPointMatches, gScm, 10, mbFixScale);
@@ -164,7 +188,7 @@ index 5e317dd..22ce456 100644
                      mpMatchedKF = pKF;
                      g2o::Sim3 gSmw(Converter::toMatrix3d(pKF->GetRotation()),Converter::toVector3d(pKF->GetTranslation()),1.0);
                      mg2oScw = gScm*gSmw;
-@@ -341,6 +376,42 @@ bool LoopClosing::ComputeSim3()
+@@ -341,6 +378,53 @@ bool LoopClosing::ComputeSim3()
          }
      }
  
@@ -202,12 +226,23 @@ index 5e317dd..22ce456 100644
 +            cf << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << "," << pKF->mnId << "," << pKF->mTimeStamp << ","
 +               << lvBow[i] << "," << lvModels[i] << "," << lvBestInl[i] << "," << lvExhausted[i] << "," << stage << "\n";
 +        }
++        cf.close();
++
++        // Retrieval-stage candidates with a PnP relative pose, and the keyframe pose log.
++        LogKeyFramePoses();
++        for(int i=0; i<nInitialCandidates; i++)
++            if(!lvBad[i])
++                DumpRetrievalCandidate(mvpEnoughConsistentCandidates[i], lvBow[i], "retrieval_candidates.csv");
++        // Positive control: same matching + PnP against the best covisible keyframe (n_bow = -1).
++        std::vector<KeyFrame*> vCov = mpCurrentKF->GetBestCovisibilityKeyFrames(1);
++        if(!vCov.empty() && !vCov[0]->isBad())
++            DumpRetrievalCandidate(vCov[0], -1, "retrieval_selftest.csv");
 +    }
 +
      if(!bMatch)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -382,6 +453,10 @@ bool LoopClosing::ComputeSim3()
+@@ -382,6 +466,10 @@ bool LoopClosing::ComputeSim3()
              nTotalMatches++;
      }
  
@@ -218,7 +253,7 @@ index 5e317dd..22ce456 100644
      if(nTotalMatches>=40)
      {
          for(int i=0; i<nInitialCandidates; i++)
-@@ -773,4 +848,50 @@ bool LoopClosing::isFinished()
+@@ -773,4 +861,166 @@ bool LoopClosing::isFinished()
  }
  
  
@@ -265,6 +300,122 @@ index 5e317dd..22ce456 100644
 +        g << pKF->mnId << " " << pKF->mTimeStamp << " " << Twc.at<float>(0,3) << " "
 +          << Twc.at<float>(1,3) << " " << Twc.at<float>(2,3) << " "
 +          << q[0] << " " << q[1] << " " << q[2] << " " << q[3] << "\n";
++    }
++}
++
++// loopverify: fixed parameters of the retrieval-stage pose estimate (recorded in LOG.md M2.9).
++static const int LV_MATCH_MAX_DIST = 100;     // ORBmatcher::TH_HIGH
++static const float LV_MATCH_RATIO = 0.8f;     // best < ratio * second best
++static const int LV_PNP_MIN_MATCHES = 6;
++static const int LV_PNP_ITERATIONS = 300;
++static const float LV_PNP_REPROJ_PX = 4.0f;
++static const double LV_PNP_CONFIDENCE = 0.99;
++
++void LoopClosing::DumpRetrievalCandidate(KeyFrame* pKF, int nBow, const std::string& file)
++{
++    // 3D points of the candidate keyframe (in its camera frame) and their descriptors.
++    const std::vector<MapPoint*> vpMPs = pKF->GetMapPointMatches();
++    const cv::Mat Rcw = pKF->GetRotation(), tcw = pKF->GetTranslation();
++    const cv::Mat &D = mpCurrentKF->mDescriptors;
++    const int nCur = D.rows;
++
++    std::vector<int> bestForCur(nCur, -1), bestDistForCur(nCur, 256);
++    std::vector<cv::Point3f> P3; std::vector<int> P3cur;
++    std::vector<cv::Point3f> cand3D; std::vector<int> candCur;
++    for(size_t k=0; k<vpMPs.size(); k++)
++    {
++        MapPoint* pMP = vpMPs[k];
++        if(!pMP || pMP->isBad())
++            continue;
++        const cv::Mat d = pMP->GetDescriptor();
++        int best = 256, second = 256, bestIdx = -1;
++        for(int j=0; j<nCur; j++)
++        {
++            const int dist = ORBmatcher::DescriptorDistance(d, D.row(j));
++            if(dist < best) { second = best; best = dist; bestIdx = j; }
++            else if(dist < second) second = dist;
++        }
++        if(bestIdx < 0 || best > LV_MATCH_MAX_DIST || best >= LV_MATCH_RATIO * second)
++            continue;
++        if(best >= bestDistForCur[bestIdx])   // keep one map point per current keypoint
++            continue;
++        bestDistForCur[bestIdx] = best;
++        bestForCur[bestIdx] = (int)cand3D.size();
++        const cv::Mat Xc = Rcw * pMP->GetWorldPos() + tcw;
++        cand3D.push_back(cv::Point3f(Xc.at<float>(0), Xc.at<float>(1), Xc.at<float>(2)));
++        candCur.push_back(bestIdx);
++    }
++    std::vector<cv::Point3f> obj; std::vector<cv::Point2f> img;
++    for(int j=0; j<nCur; j++)
++        if(bestForCur[j] >= 0)
++        {
++            obj.push_back(cand3D[bestForCur[j]]);
++            img.push_back(mpCurrentKF->mvKeysUn[j].pt);
++        }
++    const int nMatches = (int)obj.size();
++
++    int nInliers = 0; bool ok = false;
++    cv::Mat R = cv::Mat::eye(3,3,CV_64F), t = cv::Mat::zeros(3,1,CV_64F);
++    if(nMatches >= LV_PNP_MIN_MATCHES)
++    {
++        cv::Mat K = (cv::Mat_<double>(3,3) << mpCurrentKF->fx, 0, mpCurrentKF->cx, 0, mpCurrentKF->fy, mpCurrentKF->cy, 0, 0, 1);
++        cv::Mat rvec, tvec; std::vector<int> inl;
++        cv::setRNGSeed(0);   // reproducible RANSAC
++        ok = cv::solvePnPRansac(obj, img, K, cv::Mat(), rvec, tvec, false, LV_PNP_ITERATIONS,
++                                LV_PNP_REPROJ_PX, LV_PNP_CONFIDENCE, inl, cv::SOLVEPNP_ITERATIVE);
++        if(ok)
++        {
++            nInliers = (int)inl.size();
++            cv::Rodrigues(rvec, R);
++            t = tvec;
++        }
++    }
++
++    const std::string csv = mDumpDir + "/" + file;
++    const bool header = !std::ifstream(csv.c_str()).good();
++    std::ofstream f(csv.c_str(), std::ios::app);
++    f << std::setprecision(17);
++    if(header)
++        f << "cur_kf_id,cur_t,cand_kf_id,cand_t,n_bow_matches,n_bf_matches,n_pnp_inliers,pose_ok,"
++             "r00,r01,r02,r10,r11,r12,r20,r21,r22,t0,t1,t2\n";
++    f << mpCurrentKF->mnId << "," << mpCurrentKF->mTimeStamp << "," << pKF->mnId << "," << pKF->mTimeStamp << ","
++      << nBow << "," << nMatches << "," << nInliers << "," << (ok ? 1 : 0);
++    for(int r=0; r<3; r++) for(int c=0; c<3; c++) f << "," << R.at<double>(r,c);
++    f << "," << t.at<double>(0) << "," << t.at<double>(1) << "," << t.at<double>(2) << "\n";
++}
++
++// loopverify: append every keyframe pose that changed since it was last logged.
++// Row: attempt keyframe id (the current KF of this ComputeSim3 call), kf id, its time, bad flag, Twc.
++void LoopClosing::LogKeyFramePoses()
++{
++    const std::string csv = mDumpDir + "/kf_pose_log.csv";
++    const bool header = !std::ifstream(csv.c_str()).good();
++    std::ofstream f(csv.c_str(), std::ios::app);
++    f << std::setprecision(17);
++    if(header)
++        f << "attempt_kf_id,kf_id,t,bad,tx,ty,tz,qx,qy,qz,qw\n";
++    std::vector<KeyFrame*> vpKFs = mpMap->GetAllKeyFrames();
++    std::sort(vpKFs.begin(), vpKFs.end(), KeyFrame::lId);
++    for(size_t i=0; i<vpKFs.size(); i++)
++    {
++        KeyFrame* pKF = vpKFs[i];
++        if(pKF->isBad())
++        {
++            if(mLoggedTwc.count(pKF->mnId) && !mLoggedBad.count(pKF->mnId))
++            {
++                f << mpCurrentKF->mnId << "," << pKF->mnId << "," << pKF->mTimeStamp << ",1,0,0,0,0,0,0,1\n";
++                mLoggedBad.insert(pKF->mnId);
++            }
++            continue;
++        }
++        cv::Mat Twc = pKF->GetPoseInverse();
++        std::map<long unsigned int, cv::Mat>::iterator it = mLoggedTwc.find(pKF->mnId);
++        if(it != mLoggedTwc.end() && cv::countNonZero(it->second != Twc) == 0)
++            continue;
++        mLoggedTwc[pKF->mnId] = Twc.clone();
++        std::vector<float> q = Converter::toQuaternion(Twc.rowRange(0,3).colRange(0,3));
++        f << mpCurrentKF->mnId << "," << pKF->mnId << "," << pKF->mTimeStamp << ",0," << Twc.at<float>(0,3) << ","
++          << Twc.at<float>(1,3) << "," << Twc.at<float>(2,3) << "," << q[0] << "," << q[1] << "," << q[2] << "," << q[3] << "\n";
 +    }
 +}
 +
