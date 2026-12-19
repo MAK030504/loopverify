@@ -109,6 +109,8 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV12 | Warehouse ORB-SLAM2 settings: `Camera.RGB` 0 instead of 1, identity rectification added | JPEGs decode as BGR; ORB-SLAM2 stereo example needs rectification blocks (M2.6) |
 | DEV13 | Candidates taken from ORB-SLAM2's loop retrieval (before its geometric verification), relative pose from brute-force matching + PnP RANSAC | ORB-SLAM2's own verification leaves no candidates on MH_01 or Warehouse robot1; user decision D9 (M2.9) |
 | DEV14 | Escalator stereo pairs matched with a 25 ms tolerance (Warehouse: 1 ms) | Left/right stamps jitter by up to 25 ms although frames are matched one-to-one (M1.9); 1 ms drops 18 % of frames and leaves gaps up to 8.2 s |
+| DEV15 | V2a is a power law a·L^b with a free exponent, fitted to per-bin RMS drift in log space | Spec says only "fit sigma(L)"; the free exponent lets the data choose between the sqrt (V1) and linear assumptions (M4.2) |
+| DEV16 | V3's Sigma_ij is built from V2a translation and rotation drift models, isotropic blocks with per-axis variance sigma^2/3 | Spec gives V3 a full 6x6 Sigma_ij "from V2" but V2a only gives scalar position drift; rotation drift is fitted the same way; isotropy is an assumption (M4.3) |
 
 ---
 
@@ -465,3 +467,32 @@ What does carry over: ROVER separates revisits from false loops well (`place_rev
 ### M3.5 Decision D12: validation/test split (2026-12-20)
 
 User decision, replacing D10 (round 1 of Escalator has no true loops, M3.1): **fit and tune everything on Warehouse robot1; Escalator `20220216_escalator_day` is the test set and is not used for any fitting or tuning.** The drift model needs only odometry and GT, not loops, so Warehouse can provide it. Known risk, to be reported as it comes out: Warehouse has no escalator-style odometry stall, so a model fitted there may underestimate the drift on Escalator. The E1 threshold observation (M3.3, τ ≈ 1.16) was read off Escalator and must not be used to set any parameter.
+
+## M4: uncertainty models V1 and V2a (started 2026-12-20)
+
+User go-ahead for M4 on 2026-12-20. Everything here is fitted on Warehouse robot1 only (D12); Escalator is not looked at.
+
+### M4.1 Data and method
+
+- `src/uncertainty/drift.py` (8 tests in `tests/test_drift.py`; 42 tests pass): relative-pose error between keyframes i < j, E_ij = inv(G_i⁻¹G_j)·(X_i⁻¹X_j), from estimated (X) and GT (G) camera poses; e_t = ‖translation‖ (m), e_r = rotation angle (deg). Path length L = metres along the **estimated** keyframe trajectory between i and j (available online; decision in the M0 report). The tests check zero error for a perfect estimate, invariance to a global rigid transform, a known offset, and that fitting a synthetic random walk recovers d0 within 15 % and exponent 0.5 ± 0.1.
+- `scripts/m4_fit_drift.py configs/m4/drift_warehouse.yaml` → `results/m4/drift_warehouse/` (`bins.csv`, `fit.yaml`); figure `scripts/m4_plot_drift.py results/m4/drift_warehouse` → `fig_drift_vs_path_length.png`. 3.5 min.
+- Trajectory: the VO-mode run of M2.8 (no loop applied), keyframe poses at the end of the run (last state of `kf_pose_log.csv`): 5,823 keyframes, all with GT (timestamps match exactly), 248.3 m estimated vs 248.6 m GT. GT converted to the ORB-SLAM2 camera frame with rx180 (M2.9).
+- Pairs: every 5th keyframe as start, all later keyframes as end: 3,392,480 pairs (overlapping, so not independent; the fit is a point estimate, no confidence intervals are claimed). 25 log-spaced bins from 0.26 to 207 m, all with ≥ 4,465 pairs. Models are fitted by least squares on log(per-bin RMS), equal weight per bin.
+
+### M4.2 Results (Warehouse robot1, stereo ORB-SLAM2 VO)
+
+| Model | Translation drift σ_t(L) | log-RMSE | Rotation drift σ_r(L) | log-RMSE |
+|---|---|---|---|---|
+| V1: d0·√L (spec) | d0 = 0.01133 m/√m | 0.53 | 0.1049 °/√m | 0.63 |
+| linear: c·L | c = 0.003654 | 0.48 | 0.03383 °/m | 1.57 |
+| **V2a: a·L^b** | **a = 0.006228, b = 0.764** | **0.17** | a = 0.2199, b = 0.173 | 0.10 |
+
+- **Translation drift grows faster than √L and slower than L** (exponent 0.76). The spec's random-walk assumption for V1 does not hold here: V1 overestimates drift below ~10 m and underestimates it above (at 200 m: V1 0.16 m, V2a 0.35 m, measured 0.35 m). This is what E7 (sqrt vs linear) is meant to probe; V2a is the better fit on this sequence.
+- **Rotation drift is dominated by a floor of ~0.2°**: even consecutive keyframes with almost no rotation differ from GT by a median 0.10–0.17° (checked: GT and keyframe stamps match exactly, so it is ORB-SLAM2's per-keyframe orientation noise, not a timing artefact). The rotation "power law" (b = 0.17) mostly describes that floor; growth on top of it is slow (0.2° → 0.6° over 0.3–130 m). The last two bins (167, 207 m) fall again, because few start keyframes reach that far.
+- **Fit range:** 0.26–207 m, max drift 0.35 m. Escalator loops span 127–235 m of estimated path (M2.11) with an escalator stall that Warehouse does not have, so applying these models there is an extrapolation in kind, if not in length. Expected consequence, to be reported in M5: σ from this fit will be far below the actual Escalator drift.
+
+### M4.3 What M5 uses
+
+- V1: σ1(L) = 0.01133·√L (m). V2a: σ2(L) = 0.006228·L^0.764 (m). Both read from `results/m4/drift_warehouse/fit.yaml`, not copied by hand.
+- V3: Σ_ij = diag(σ_t²/3 ×3, (σ_r in rad)²/3 ×3) from the V2a translation and rotation models (`uncertainty.drift.covariance`; DEV16).
+- γ, τ_floor and p are verifier parameters, tuned in M5, also on Warehouse only. Warehouse has no true loops, so they can only be tuned for false-loop rejection there (for example, the most permissive setting that still accepts no wrong constraint). How to tune them is an M5 decision.

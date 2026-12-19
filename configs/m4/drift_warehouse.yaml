@@ -1,0 +1,13 @@
+# M4: path-length (V1) and empirical drift (V2a) models, fitted on the validation data only (D12).
+experiment: m4_drift_warehouse
+dump_dir: results/m2/warehouse_robot1_vo/candidates       # VO-mode run (no loop applied), M2.8
+trajectory: final_snapshot   # keyframe poses at the end of the run (last state in kf_pose_log.csv)
+gt_path: data/cse/static_warehouse_robot1/groundtruth.tum
+gt_to_camera: rx180          # CSE GT camera frame -> ORB-SLAM2 camera frame (LOG M2.9)
+gt_max_dt_s: 0.02            # 120 Hz GT
+pairs: {stride: 5, min_sep: 1}            # every 5th keyframe as start, all later keyframes as end
+bins: {first_m: 0.5, n: 24}               # log-spaced from first_m to the largest path length
+min_count: 50                             # bins with fewer pairs are not used in the fit
+models: [sqrt, linear, power]             # V1 = sqrt (spec), V2a = power (free exponent)
+seed: 0   # nothing random; kept for the config convention
+out_dir: results/m4/drift_warehouse
