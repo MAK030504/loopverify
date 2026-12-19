@@ -106,6 +106,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV9 | Added `src/datasets/` (loaders) | Not in the spec's repository layout |
 | DEV10 | Candidates are dumped from ORB-SLAM2 run in VO mode (loops never applied) | Fixed, reproducible candidate set for all verifiers; spec does not say (M2.1) |
 | DEV11 | ROVER graph, information matrices and solver chosen by me | Not specified in the paper; GTSAM unavailable on Python 3.13 (M2.2) |
+| DEV12 | Warehouse ORB-SLAM2 settings: `Camera.RGB` 0 instead of 1, identity rectification added | JPEGs decode as BGR; ORB-SLAM2 stereo example needs rectification blocks (M2.6) |
 
 ---
 
@@ -244,3 +245,14 @@ One row per dumped candidate: ids, times, matches, `passes_gv40`, path length be
 - The 5 GT-true candidates (keyframes 133–136 against 59–75, 36–44 s apart, 1.0–1.6 m and 19–27° apart) have only 0–3 BoW matches: close in position but probably little shared view. This shows that a position/angle tolerance alone can label pairs as "true" that no visual method could match; relevant to choosing tolerances (D4).
 - Not concluded: why MH_01 yields no closable loop. I have not checked whether ORB-SLAM2 is expected to close a loop on MH_01 at all, so this is not evidence of a build problem (tracking is fine: ATE 0.039 m in M0).
 - Consequence for M2: EuRoC MH_01 cannot test the dumper end to end. The dumper path after `SearchByBoW` is still untested on real data; the Warehouse sequence (download in progress) is the next test.
+
+### M2.6 Preparation for the Warehouse sequence (2026-12-19)
+
+- **Bag download:** the user downloaded `static_warehouse_robot1.bag` themselves. Route: a copy in their own Google Drive ("Copy of static_warehouse_robot1.bag", avoiding the shared-file quota), then copied out of the Google Drive for Desktop mount (G:).
+  - First attempt (copy into `D:\GIKI\SEM 7\CE-453`) was **incomplete**: correct size (79,763,049,204 bytes, preallocated) but only the first 70.5% (56.26 GB) held data, the rest was zeros, it did not grow, and the first 52 bytes were not the `#ROSBAG V2.0` header. Probable cause (not verified): Drive for Desktop caches streamed files on C:, which had only 16.5 GB free at the time. The file was deleted (with the user's go-ahead).
+  - Second attempt: `robocopy /Z` from G: to `data/cse/raw/`, with a watchdog that stops it if C: falls below 10 GB.
+  - Drive API metadata of the original (file id `1i9F8a4AuVHpb0qMegxSl0cVmTYXF_DBT`): size 79,763,049,204 bytes, modified 2024-04-02T10:09:03Z, no checksum given. Checks on the copy: exact size, `#ROSBAG V2.0` header, no zero region at the end; extraction then reads every chunk.
+- **ORB-SLAM2 settings** `configs/orbslam2/cse_warehouse_stereo.yaml`, converted from the CSE repository's ORB-SLAM3-format `cam_param_ORBSLAM_ver.yaml` (commit `07471ef1967aa382325357fe410bfa523fefbca4`; original kept next to it). fx 610.83, fy 611.78, cx 640, cy 360, 1280x720, 30 Hz, no distortion, baseline 0.12 m, so bf = 73.30. **DEV12:** `Camera.RGB: 0` instead of the original 1, because `cv::imread` decodes the JPEG frames as BGR; identity rectification blocks added because ORB-SLAM2's stereo example requires them (the simulated cameras are already rectified).
+- **Patch:** `LOOPVERIFY_IMG_EXT` sets the image extension in the stereo example (default `.png`, unchanged for EuRoC); the extracted Warehouse frames are JPEG (`.jpg`).
+- **Run script** `scripts/run_orbslam2_stereo.sh` for any extracted sequence (same switches as the EuRoC one).
+- **Docker Desktop stopped by itself a second time** (found when a rebuild failed: engine pipe missing). Restarted; rebuild then succeeded. Cause unknown.

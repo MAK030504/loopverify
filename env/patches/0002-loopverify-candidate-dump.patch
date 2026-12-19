@@ -1,8 +1,16 @@
 diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
-index 6bc09c5..814cba5 100644
+index 6bc09c5..b6ca4d4 100644
 --- a/Examples/Stereo/stereo_euroc.cc
 +++ b/Examples/Stereo/stereo_euroc.cc
-@@ -101,7 +101,10 @@ int main(int argc, char **argv)
+@@ -24,6 +24,7 @@
+ #include<fstream>
+ #include<iomanip>
+ #include<chrono>
++#include<cstdlib>
+ 
+ #include<opencv2/core/core.hpp>
+ 
+@@ -101,7 +102,10 @@ int main(int argc, char **argv)
      const int nImages = vstrImageLeft.size();
  
      // Create SLAM system. It initializes all system threads and gets ready to process frames.
@@ -14,6 +22,27 @@ index 6bc09c5..814cba5 100644
  
      // Vector for tracking time statistics
      vector<float> vTimesTrack;
+@@ -197,6 +201,9 @@ void LoadImages(const string &strPathLeft, const string &strPathRight, const str
+     vTimeStamps.reserve(5000);
+     vstrImageLeft.reserve(5000);
+     vstrImageRight.reserve(5000);
++    // loopverify: LOOPVERIFY_IMG_EXT sets the image file extension (default ".png", as upstream).
++    const char* envExt = getenv("LOOPVERIFY_IMG_EXT");
++    const string ext = (envExt && *envExt) ? string(envExt) : string(".png");
+     while(!fTimes.eof())
+     {
+         string s;
+@@ -205,8 +212,8 @@ void LoadImages(const string &strPathLeft, const string &strPathRight, const str
+         {
+             stringstream ss;
+             ss << s;
+-            vstrImageLeft.push_back(strPathLeft + "/" + ss.str() + ".png");
+-            vstrImageRight.push_back(strPathRight + "/" + ss.str() + ".png");
++            vstrImageLeft.push_back(strPathLeft + "/" + ss.str() + ext);
++            vstrImageRight.push_back(strPathRight + "/" + ss.str() + ext);
+             double t;
+             ss >> t;
+             vTimeStamps.push_back(t/1e9);
 diff --git a/include/LoopClosing.h b/include/LoopClosing.h
 index 7eb0416..b8c483f 100644
 --- a/include/LoopClosing.h
