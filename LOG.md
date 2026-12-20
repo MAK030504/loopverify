@@ -606,3 +606,26 @@ The user said "start" while E3 was still running; taken as the go-ahead for M6. 
 - `scripts/m6_e4.py`: summary step no longer fails when no run has finished.
 - **Fix (user decision, 2026-12-20, "Add swap to WSL"):** `C:\Users\HP\.wslconfig` now sets `memory=8GB`, `swap=24GB`, `swapFile=D:\WSL\swap.vhdx` (swap on D: because C: had 42 GB free). WSL and Docker restarted; inside Docker: 7.9 GB memory, 24 GB swap. Undo by deleting the file and running `wsl --shutdown`. Escalator E4 restarted 15:36.
 - **Warehouse E4 (done):** none ATE 0.129 m, V2 ATE 0.133 m (19,283 poses each); 0 loops, 0 GBA, 0 verifier calls in both (V2 run: verifier configured as logged at start, no `verifier_log.csv` written, which happens only on a call). The 4 mm difference is run-to-run spread. The M2 VO run gave 0.094 m on the same sequence with no loop either, so the spread between runs can be several cm: ATE differences of that size in E4 are not meaningful.
+
+### M6.4 E4 results (end-to-end, one run per variant)
+
+Raw: `results/m6/e4/<sequence>/<variant>/`; tables `e4_summary.csv` (`scripts/m6_e4.py`) and `e4_common.csv` (`scripts/m6_e4_common.py`). Escalator runs 15:36–22:55 on the laptop (8 GB + swap Docker VM).
+
+**Problem found in the per-run ATE:** ORB-SLAM2 writes no pose for frames where tracking is lost, and the variants lose different frames (Escalator: 38.5–61.2 % of 14,277 frames tracked). Per-run ATE is therefore over different frame sets and not comparable. `e4_common.csv` restricts every run to the 5,402 frames all six Escalator runs tracked (5,344 matched to ground truth) and aligns each on them (SE(3)). The common-frame numbers are the E4 result.
+
+| Escalator | tracked frames | loops closed | verifier calls → accepted | GBA runs | ATE RMSE, own frames | **ATE RMSE, common frames** |
+|---|---|---|---|---|---|---|
+| none | 60.3 % | 5 | – | 5 | 4.65 m | **3.81 m** |
+| V0 | 60.5 % | 3 | 64 → 3 | 2 | 4.12 m | **3.72 m** |
+| V1 | 60.6 % | 5 | 5 → 5 | 4 | 4.40 m | **3.74 m** |
+| V2 | 61.2 % | 3 | 3 → 3 | 3 | 4.53 m | **3.79 m** |
+| V3 | 38.5 % | 0 | 103 → 0 | 0 | 3.85 m | **3.85 m** |
+| V2+V3 | 56.4 % | 0 | 128 → 0 | 0 | 4.13 m | **4.08 m** |
+
+Warehouse: none 0.129 m, V2 0.133 m, 100 % tracked, no loop reached the verifier (as expected, D16/DEV18).
+
+- **Every loop that reached a verifier on Escalator was a true revisit** (ground-truth distance ≤ 2 m for all 304 decisions logged across the five verifier runs; median 0.1 m), as predicted from M2. V0 rejected 61 of 64, V3 103 of 103, V2+V3 126 of 126: they rejected only true loops. V1 and V2 accepted every loop they saw.
+- **ATE does not separate the variants.** On common frames all six lie within 3.72–4.08 m. With one run each and a run-to-run spread already seen at several cm on Warehouse (0.094 vs 0.129 vs 0.133 m with no loop at all), no ranking is claimed. Closing loops did not reduce Escalator ATE here: the error is dominated by the escalator-ride drift and long tracking losses (40–60 % of frames untracked), which loop closure in ORB-SLAM2 does not fix.
+- **Not a test of false-loop protection.** With the verifier after ORB-SLAM2's Sim3 check (D16), no false loop reached it on either sequence; E4 shows only the cost side, and that cost is not visible in ATE on this sequence.
+- The runs diverge after the first decision (different maps, different later candidates), so call counts differ between variants (V1 5 calls, V0 64).
+- Tracking loss also differs by variant (V3 38.5 %); with one run each this cannot be attributed to the verifier.
