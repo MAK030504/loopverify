@@ -87,6 +87,9 @@ def summarise(cfg: dict) -> None:
                              loops_applied=len(re.findall(r"^Loop detected!", logtxt, re.M)),
                              verifier_calls=len(vl), verifier_accepts=sum(r["accept"] == "1" for r in vl),
                              gba_runs=len(re.findall(r"^Starting Global Bundle Adjustment", logtxt, re.M))))
+    if not rows:
+        print("no finished runs (no ape.zip) to summarise")
+        return
     with open(ROOT / cfg["out_dir"] / "e4_summary.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0]), lineterminator="\n")
         w.writeheader()

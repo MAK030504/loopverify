@@ -597,3 +597,10 @@ The user said "start" while E3 was still running; taken as the go-ahead for M6. 
 - `configs/m6/e4.yaml`, `scripts/m6_e4.py` → `results/m6/e4/<sequence>/<variant>/` and `e4_summary.csv` (ATE with evo 1.38.3, SE(3) alignment, `--t_max_diff` 0.05 s Escalator / 0.01 s Warehouse; loops applied = "Loop detected!" lines in the ORB-SLAM2 log; verifier calls/accepts from `verifier_log.csv`). `scripts/run_orbslam2_stereo.sh` passes the `LOOPVERIFY_*` verifier variables on.
 - **Deviation (DEV18):** Warehouse runs only none and V2 (the spec asks for every variant). With no loop reaching the verifier the variants cannot differ; the V2 run's verifier log is the check (it must be empty).
 - E4 starts after E3 so all runs see the same CPU load. First start (05:36) failed before ORB-SLAM2 ran: Python resolved a bare `bash` to WSL bash in System32; `scripts/m6_e4.py` now takes bash from PATH (Git Bash) or `LOOPVERIFY_BASH`. Restarted 05:39. One run per variant: ORB-SLAM2 is not deterministic, so ATE differences smaller than the run-to-run spread are not meaningful (spread not measured yet).
+
+### M6.3 E4 Escalator run killed out of memory (2026-12-20)
+
+- Escalator / none (full ORB-SLAM2, loop correction on), started 05:37, killed at 06:04 after 6 loop closures, each followed by a global bundle adjustment (GBA). Kernel log in the Docker VM: `Out of memory: Killed process (stereo_euroc) total-vm 9.3 GB, anon-rss 5.46 GB`. The Docker VM has 6.1 GB (host 11.8 GB, no `.wslconfig`). Log kept in `results/m6/e4/escalator/none_oom_0605/`.
+- The M2 Escalator run did not hit this because VO mode never corrects loops, so no GBA ran.
+- Warehouse E4 runs started instead (no loop passes the Sim3 check there, so no GBA expected). Escalator E4 waits for a decision from the user on memory.
+- `scripts/m6_e4.py`: summary step no longer fails when no run has finished.
