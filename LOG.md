@@ -733,3 +733,7 @@ A separate agent reviewed the code, LOG.md and the draft README/RESULTS against 
 - **Main setting (100 true + 100 false): 0 decisions change** for V0, V0-tuned, V1, V2 and V2+V3 (V3 has no PGO). Every E6 number in M7.3 stands.
 - **Outlier sweep, 900 false: 6 decisions change**, all the same false loop (Manhattan seed 11), now accepted by V0-tuned, V1 and V2 alike at k = 0.01 and 0.03. That adds 0.2 FP (one per five seeds) to each of the three variants at those two settings, so no comparison between variants changes; the absolute 900-false FP figures at Manhattan k ≤ 0.03 are 0.2 too low.
 - Outputs: `results/m7/e6/itercheck/{itercheck_100.csv, itercheck_900.csv, summary_100.yaml, summary_900.yaml}`.
+
+### M8.3 Raw data removed (2026-12-21, user decision)
+
+After checking that the extractions are complete (Warehouse 19,283 stereo pairs and 77,136 GT poses; Escalator 14,277 pairs and 7,137 GT poses), the raw bags were deleted: `data/cse/raw/static_warehouse_robot1.bag` (79.8 GB) and `data/fusionportable/raw/20220216_escalator_day/20220216_escalator_day.bag` (121.8 GB). The downloaded 7z archive (37.3 GB) went to the Recycle Bin. Re-running extraction needs a fresh download (sources and sizes in M1).
