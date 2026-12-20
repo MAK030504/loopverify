@@ -1,0 +1,18 @@
+# M8 fix 4a: injected false loops on Warehouse (validation only), same rule as E6 (D17): a pair more than
+# d_far apart by GT carries the measured relative pose of a real posed Warehouse retrieval candidate.
+# Sampling: a loop-detection attempt uniformly among those with an eligible earlier keyframe, then that
+# keyframe uniformly. d_far = 10 m is E6's value (main); 5 m is reported as a sensitivity check only.
+experiment: m8_inject_warehouse
+dump_dir: results/m2/warehouse_robot1_vo/candidates
+gt_path: data/cse/static_warehouse_robot1/groundtruth.tum
+gt_to_camera: rx180
+gt_max_dt_s: 0.02
+min_inliers: 6          # offsets are copied only from candidates with a usable pose (as in M2)
+min_kf_gap: 20          # as E6
+min_time_gap_s: 30.0    # as the place_revisit label: no same-pass pairs
+d_far_m: [10.0, 5.0]
+n_inject: 600
+max_iter: 100           # ROVER PGO limit, as in M2
+seed: 20261221
+workers: 10
+out_dir: results/m8/inject_warehouse
