@@ -1,0 +1,7 @@
+# Python environment for the offline experiments on a Linux machine (remote runs, fixes after M8).
+# Same pinned packages as the Windows venv (env/requirements.lock.txt), Python 3.13.
+ARG BASE_IMAGE=python:3.13.1-slim@sha256:031ebf3cde9f3719d2db385233bcb18df5162038e9cda20e64e08f49f4b47a2f
+FROM ${BASE_IMAGE}
+COPY requirements.lock.txt /tmp/requirements.lock.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.lock.txt
+WORKDIR /repo

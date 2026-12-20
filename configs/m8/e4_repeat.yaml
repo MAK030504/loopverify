@@ -1,0 +1,8 @@
+# M8 fix 1: E4 repeated on the remote Linux machine (DEV22). Same image, settings, sequences and
+# verifier parameters as E4 (configs/m6/e4.yaml, tuned on Warehouse only); only the repetition is new.
+experiment: m8_e4_repeat
+e4_config: configs/m6/e4.yaml
+repeats: 5          # runs per (sequence, variant)
+parallel: 5         # concurrent ORB-SLAM2 runs (memory: a global BA on Escalator peaks at ~5.5 GB; 31 GB host)
+remote_repo: loopverify_repo
+out_dir: results/m8/e4_repeat

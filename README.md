@@ -43,7 +43,7 @@ results/      raw outputs, tables and figures (not committed; every file is prod
 
 | Dataset | Use | Source and extraction |
 |---|---|---|
-| CSE `static_warehouse_robot1` | validation (fit and tune), false-loop rejection | ROS bag from the CSE dataset (github.com/vision3d-lab/CSE_Dataset); `PYTHONPATH=src python -m datasets.rosbag_extract --config configs/datasets/cse_static_warehouse_robot1.yaml --out data/cse/static_warehouse_robot1` |
+| CSE `static_warehouse_robot1` (simulated, NVIDIA Isaac Sim) | validation (fit and tune), false-loop rejection | ROS bag from the CSE dataset (github.com/vision3d-lab/CSE_Dataset); `PYTHONPATH=src python -m datasets.rosbag_extract --config configs/datasets/cse_static_warehouse_robot1.yaml --out data/cse/static_warehouse_robot1` |
 | FusionPortable `20220216_escalator_day` | test | `.bag.7z` from fusionportable.github.io; unpack, then the same extractor with `configs/datasets/fusionportable_20220216_escalator_day.yaml` → `data/fusionportable/20220216_escalator_day` |
 | SLAM++ `sphere2500`, `manhattanOlson3500` with ground truth | synthetic E6/E7 | `bash scripts/fetch_posegraphs.sh` (SLAM++ data on SourceForge, `ground truth/` subfolder; checks the sha256 sums) → `data/posegraphs/raw/gt/` |
 | EuRoC `MH_01_easy` | M0 smoke test only | `python scripts/fetch_euroc_seq.py --member MH_01_easy --only MH_01_easy.zip --out data/euroc` |

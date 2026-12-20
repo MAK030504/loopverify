@@ -5,20 +5,22 @@ verification threshold accept more true loops without admitting more false ones,
 drift is high? Baseline V0 is ROVER with a fixed τ0 = 0.5. Adaptive variants: V1 (threshold
 γ·d0·√L + τ_floor), V2 (γ·a·L^b + τ_floor, fitted drift model), V3 (Mahalanobis gate on the loop
 residual), V2+V3. All parameters were fitted and tuned on validation data only and reported on
-separate test data (Warehouse → Escalator for real data; validation seeds → test seeds for
-synthetic data). Every number below is in [LOG.md](LOG.md) with its command and raw output.
+separate test data (Warehouse → Escalator for the image sequences; validation seeds → test seeds for
+synthetic pose graphs). **Note on data types:** Escalator (FusionPortable) is a real recording; Warehouse
+(CSE) is photorealistic simulation rendered in NVIDIA Isaac Sim, run through the same image pipeline. "Image
+sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every number below is in [LOG.md](LOG.md) with its command and raw output.
 
 ## Hypotheses
 
 | | Hypothesis | Verdict | Evidence |
 |---|---|---|---|
-| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On real data held for MR only at label tolerances ≥ 2 m / 30° (chosen without validation data, DEV20) and failed at the tuned operating point. Did not hold at the highest synthetic drift | E2, E6 |
+| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On the real test sequence (Escalator) held for MR only at label tolerances ≥ 2 m / 30° (chosen without validation data, DEV20) and failed at the tuned operating point. Did not hold at the highest synthetic drift | E2, E6 |
 | H2 | The advantage grows with drift and is small at low drift | **Not supported.** Small or zero at low drift, as predicted, but it does not grow with drift: the MR gap peaks at moderate drift and vanishes or reverses at the highest (E6, V2 − tuned V0: Sphere 0 / 0 / 0 / −10.2, Manhattan 0 / +1.8 / +15.2 / −1.6 points; E3: 18.7 / 16.1 / 11.2 / 48.6, one seed) | E3, E6 |
 | H3 | The adaptive gate adds little runtime compared with the verification | **Held.** The threshold computation is below measurement noise (< 0.1 % of ROVER's verification); the path length it needs costs at most ~4 µs (bounded by V3's total time) | E5 |
 
 ## Main findings
 
-1. **Normalising ROVER's score by the expected drift ranks loops better (real data).** On Escalator
+1. **Normalising ROVER's score by the expected drift ranks loops better (Escalator, real).** On Escalator
    (980 true, 109 false candidates), maximum recall at precision 1 rises from 80.2 % (V0) to 98.5 % (V1)
    and 98.9 % (V2); AP 99.93 → 100.00 (E2). This holds only at label tolerances of ≥ 2 m and ≥ 30°: at
    1 m or 15° MR is 0.0–0.1 % for both V0 and V2, and the tolerance could not be chosen on validation
@@ -48,7 +50,7 @@ synthetic data). Every number below is in [LOG.md](LOG.md) with its command and 
    across drift levels (E7). V2+V3 inherits these failures.
 6. **The drift-growth model matters where the true growth is known** (E7). On the synthetic
    random-walk odometry (√L) the linear model is clearly worse than √L or the fitted power law. On the
-   real data the evidence is weak: Warehouse drift grows as L^0.76 (M4), not √L as the spec assumed,
+   image sequences the evidence is weak: Warehouse (simulated) drift grows as L^0.76 (M4), not √L as the spec assumed,
    and the power law fits it best, yet on Escalator the linear model ranks slightly best (MR 99.1 vs
    98.9). Removing the threshold floor raises recall at moderate drift (with up to 0.2 more false per
    100) and lowers MR at the highest drift.
@@ -64,11 +66,11 @@ synthetic data). Every number below is in [LOG.md](LOG.md) with its command and 
 ## Limitations
 
 - **One real test sequence with true loops** (Escalator), and one validation sequence without any
-  (Warehouse robot1). The real-data operating-point result rests on this single transfer. Hotel and
+  (Warehouse robot1), which is simulated (Isaac Sim), not real. The operating-point result rests on this single transfer. Hotel and
   Cross-floor were dropped (no public data, LOG V8, V9); WildScenes was left out (LOG M0).
 - **Our odometry differs from ROVER's.** Stereo ORB-SLAM2 without IMU stalls on escalators (ATE 4.2 m);
   ROVER used VINS-Fusion. E1 is therefore not a reproduction of the paper's Table I (LOG M3.4); MR on
-  real data also depends strongly on the label definition (0–80 % over the tolerance grid).
+  Escalator also depends strongly on the label definition (0–80 % over the tolerance grid).
 - **E4 is one run per variant**, ORB-SLAM2 is not deterministic, and with the verifier after ORB-SLAM2's
   own check no false loop reached it: E4 measures only the cost of rejecting true loops.
 - **Synthetic data uses one odometry noise model** (random walk, E3/E6) and one false-loop model (D17);
