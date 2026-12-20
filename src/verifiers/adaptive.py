@@ -45,10 +45,19 @@ def residual(T_odom: np.ndarray, T_loop: np.ndarray) -> np.ndarray:
 
 
 def mahalanobis(r: np.ndarray, Sigma: np.ndarray) -> np.ndarray:
-    """r^T Sigma^-1 r for r (N,6) and Sigma (N,6,6) or (6,6)."""
-    r = np.atleast_2d(r)
-    x = np.linalg.solve(Sigma, r[..., None])[..., 0]
-    return np.einsum("ni,ni->n", r, x)
+    """r^T Sigma^-1 r for r (N,6) and Sigma (N,6,6) or (6,6).
+
+    A covariance with a non-positive diagonal entry (e.g. path length 0, so sigma(L) = 0) gives
+    +inf, i.e. V3 rejects, as the C++ verifier does (division by a zero variance).
+    """
+    r = np.atleast_2d(np.asarray(r, float))
+    S = np.broadcast_to(np.asarray(Sigma, float), (len(r), 6, 6))
+    bad = (np.diagonal(S, axis1=1, axis2=2) <= 0).any(axis=1)
+    out = np.full(len(r), INF)
+    if (~bad).any():
+        x = np.linalg.solve(S[~bad], r[~bad][..., None])[..., 0]
+        out[~bad] = np.einsum("ni,ni->n", r[~bad], x)
+    return out
 
 
 def chi2_limit(p: float, dof: int = 6) -> float:

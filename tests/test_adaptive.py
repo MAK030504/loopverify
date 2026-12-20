@@ -67,3 +67,15 @@ def test_confidences_order_matches_rules():
     assert c["V1"].tolist()[:3] == pytest.approx([0.3, -0.25, -1.5])
     # V2+V3 drops candidate 1 (m = 30 > chi2 limit)
     assert c["V2+V3"][1] == -np.inf and c["V2+V3"][0] == c["V2"][0]
+
+
+def test_mahalanobis_zero_path_length_rejects():
+    # spec §8 edge case: L = 0 gives sigma = 0; V3 must reject (+inf), not raise (C++ does the same)
+    from uncertainty.drift import DriftModel, covariance
+    C0 = covariance(0.0, DriftModel("power", 0.006, 0.76), DriftModel("power", 0.2, 0.17))
+    C1 = covariance(10.0, DriftModel("power", 0.006, 0.76), DriftModel("power", 0.2, 0.17))
+    r = np.ones((2, 6)) * 1e-3
+    m = mahalanobis(r, np.stack([C0, C1]))
+    assert np.isinf(m[0]) and np.isfinite(m[1]) and m[1] > 0
+    assert not accept_v3(m, 0.99)[0]
+    assert np.isinf(mahalanobis(np.zeros(6), C0)[0])

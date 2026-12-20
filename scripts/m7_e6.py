@@ -34,7 +34,7 @@ from synthetic.odometry_noise import perturb  # noqa: E402
 from synthetic.posegraph import (load_loop_pairs, load_manhattan_gt, load_sphere_gt, make_candidates,  # noqa: E402
                                  path_length_along, write_candidates, write_trajectory)
 from uncertainty.drift import DriftModel, bin_rms, covariance, fit, log_rmse, pair_indices, relative_errors  # noqa: E402
-from verifiers.adaptive import chi2_limit, confidences, residual  # noqa: E402
+from verifiers.adaptive import chi2_limit, confidences, mahalanobis, residual  # noqa: E402
 
 ORB = ROOT / "third_party" / "ORB_SLAM2"
 SSH = ["ssh", "-o", "BatchMode=yes"]
@@ -171,8 +171,7 @@ def fit_drift(cfg, graph, k) -> dict:
 def mahal(S: dict, trans: DriftModel, rot: DriftModel) -> np.ndarray:
     m = np.empty(len(S["L"]))
     for q in range(len(m)):
-        C = covariance(S["L"][q], trans, rot)
-        m[q] = S["r"][q] @ np.linalg.solve(C, S["r"][q])
+        m[q] = mahalanobis(S["r"][q][None], covariance(S["L"][q], trans, rot))[0]
     return m
 
 
