@@ -1,0 +1,13 @@
+# M6 / E5: verifier runtime per candidate, V0 against the adaptive variants (H3).
+# Remote host is NOT stored here: set LOOPVERIFY_REMOTE=user@host (key-based SSH).
+experiment: m6_e5
+cases_dir: results/m6/cpp_check/cases        # 90 real candidates (M6.1), 30 Warehouse + 60 Escalator
+cases_table: results/m6/cpp_check/comparison.csv
+e4_config: configs/m6/e4.yaml                 # verifier settings (tuned on Warehouse) and E4 run logs
+image: loopverify/orbslam2:m6                 # Eigen headers are copied from this image (3.3.4)
+variants: [V0, V1, V2, V3, V2+V3]
+repeats: 7
+cpu_core: 2                                   # taskset core on the remote machine
+cxxflags: "-std=c++11 -O3 -march=native -Wall"  # same as ORB-SLAM2's CMakeLists (Release)
+remote_dir: loopverify_e5
+out_dir: results/m6/e5

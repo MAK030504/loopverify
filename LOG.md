@@ -113,6 +113,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV16 | V3's Sigma_ij is built from V2a translation and rotation drift models, isotropic blocks with per-axis variance sigma^2/3 | Spec gives V3 a full 6x6 Sigma_ij "from V2" but V2a only gives scalar position drift; rotation drift is fitted the same way; isotropy is an assumption (M4.3) |
 | DEV17 | E3 rotation noise σ_r = (k / 100 m)·√d rad per keyframe step | ROVER does not state its noise model (V12); this keeps rotation-induced and translation drift of similar size (M5.4) |
 | DEV18 | E4 on Warehouse runs only none and V2 | No loop passes ORB-SLAM2's Sim3 check on Warehouse (M2.8), so the verifier is never called and the variants cannot differ; the V2 verifier log checks this (M6.2) |
+| DEV19 | E5 per-candidate timing built natively (g++ 11.4) on the remote workstation, not in the Docker image (g++ 7.5) | Docker was not available to the user's account there when E5 ran; same source, Release flags and Eigen 3.3.4; absolute times are specific to that machine (M6.5) |
 
 ---
 
@@ -629,3 +630,23 @@ Warehouse: none 0.129 m, V2 0.133 m, 100 % tracked, no loop reached the verifier
 - **Not a test of false-loop protection.** With the verifier after ORB-SLAM2's Sim3 check (D16), no false loop reached it on either sequence; E4 shows only the cost side, and that cost is not visible in ATE on this sequence.
 - The runs diverge after the first decision (different maps, different later candidates), so call counts differ between variants (V1 5 calls, V0 64).
 - Tracking loss also differs by variant (V3 38.5 %); with one run each this cannot be attributed to the verifier.
+
+### M6.5 E5 results (runtime, H3)
+
+Run: `LOOPVERIFY_REMOTE=<user@host> python scripts/m6_e5.py configs/m6/e5.yaml` → `results/m6/e5/` (`raw/`, `per_case.csv`, `summary.csv`, `overhead.csv`, `e4_totals.csv`). The host is not stored in the repo.
+
+- **Machine:** the user's remote workstation (Intel Xeon W-2275, 28 cores, 31 GB, Pop!_OS 22.04), otherwise idle (load 0.66 at start). Verifier built natively with ORB-SLAM2's Release flags (`-std=c++11 -O3 -march=native`), Eigen 3.3.4 headers copied from the `loopverify/orbslam2:m6` image. 90 M6.1 check cases, 5 variants, 7 repeats, pinned to one core (`taskset -c 2`), 22:58–23:09. Same V0 decision as the laptop C++ build on 90/90 cases.
+
+| variant | median ms | mean ms | p90 ms | max ms | accepts (of 90) |
+|---|---|---|---|---|---|
+| V0 | 156.7 | 325.9 | 892.8 | 1747.0 | 8 |
+| V1 | 156.8 | 325.9 | 894.0 | 1747.4 | 60 |
+| V2 | 156.7 | 325.8 | 893.3 | 1749.2 | 60 |
+| V3 | 0.004 | 0.005 | 0.007 | 0.018 | 0 |
+| V2+V3 | 0.004 | 0.005 | 0.007 | 0.018 | 0 |
+
+- **H3 supported.** Paired per case against V0, the adaptive gate (path length + σ(L)) adds a median of −0.05 ms (V1) and −0.08 ms (V2), i.e. below the repeat-to-repeat spread (p90 |difference| 2.5 ms) and < 0.1 % of the ROVER verification itself. The cost is the pose-graph optimisation, not the gate.
+- **V3 is ~4 µs** because it needs no PGO (one SE(3) log and a 6×6 quadratic form). V2+V3 checks V3 first and skips ROVER when V3 rejects; V3 rejected all 90 cases here, so the V2+V3 time shown is the reject path only. When V3 accepts, V2+V3 costs about as much as V2.
+- Time per candidate depends more on the number of LM iterations than on graph size (V0 median 204 / 106 / 156 ms for < 1,000 / 1,000–2,500 / 2,500–5,000 keyframes).
+- **Total per run (E4, laptop, from the verifier logs):** V0 18.4 s over 64 calls, V1 3.6 s / 5, V2 1.7 s / 3, V3 0.009 s / 103, V2+V3 0.027 s / 128, against runs of about 1 h. The totals differ mainly because the runs diverge and see different numbers of candidates, not because of per-candidate cost.
+- **Deviation (DEV19):** E5 per-candidate timing uses a native g++ 11.4 build on the remote machine, not the Docker image's g++ 7.5 used for E4 (Docker was not available to the user's account there at the time). Same source, flags and Eigen version; absolute times are therefore specific to that compiler and machine. E4 totals are from the laptop and are not comparable in absolute terms to the E5 per-candidate table.
