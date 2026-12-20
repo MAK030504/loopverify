@@ -558,6 +558,27 @@ So an operating point exists on this test set where V2 recovers 84 % of true loo
 - `scripts/m5_e3_noise.py configs/m5/e3.yaml [k ...]` → `results/m5/e3/k_<k>/` and `e3_summary.csv`. Per level it writes noisy copies of both M2 tables (path length, ROVER score) and the residuals, refits the drift model on the noisy final Warehouse trajectory (`scripts/m4_fit_drift.py`, now with a reusable `fit_trajectory`), and runs the unchanged E2 script with γ retuned on noisy Warehouse. Seed 20261220·100 + level index.
 - **Check, k = 0:** reproduces E2 exactly (all AP, MR and operating-point counts; drift fit identical; γ equal to 9 significant digits, from the text round trip). 8 + 15 min.
 
+### M5.7 E3 results (drift stress test)
+
+Run: `scripts/m5_e3_noise.py configs/m5/e3.yaml` (levels 0.01, 0.02, 0.05; k = 0 from M5.6), figure `scripts/m5_plot_e3.py results/m5/e3` → `results/m5/e3/fig_e3_noise.png`, table `results/m5/e3/e3_summary.csv`. Noise on both Warehouse (refit drift model and γ) and Escalator (re-scored ROVER). All 150 Warehouse and 1,121 Escalator posed candidates scored at every level.
+
+Escalator, posed candidates, label place_revisit (980 true / 109 false):
+
+| k (m/√m) | Warehouse drift at 100 m | V0 AP / MR | V2 AP / MR | V2 tuned γ | V2 operating point (TP / FP) | V0 operating point |
+|---|---|---|---|---|---|---|
+| 0 | 0.21 m | 99.93 / 80.20 | 100.00 / 98.88 | 38.52 | 980 / 108 | 201 / 0 |
+| 0.01 | 0.29 m | 99.93 / 82.45 | 99.99 / 98.57 | 25.96 | 980 / 108 | 201 / 0 |
+| 0.02 | 0.33 m | 99.94 / 87.24 | 99.98 / 98.47 | 20.83 | 980 / 108 | 187 / 0 |
+| 0.05 | 0.85 m | 99.74 / 30.71 | 99.95 / 79.29 | 7.82 | 980 / 108 | 194 / 0 |
+
+V1 is within 0.4 points of V2 at every level. V3 accepts nothing at any level (MR 20.7–22.8, AP falls 93.7 → 87.1); V2+V3 accepts nothing.
+
+Findings, as they are:
+- **H2 (gain grows with drift) is partly supported in ranking only.** The MR gap V2 − V0 is 18.7, 16.1, 11.2 and 48.6 points. It does not grow steadily: V0's MR rises slightly at small k (noise does not move every score the same way) and collapses only at k = 0.05. One seed per level, so the non-monotone part may be noise; not concluded.
+- **The operating-point failure (M5.3) does not go away with drift.** Refitting on noisy Warehouse lowers the tuned γ (38.5 → 7.8) but it is still far above what Escalator's false loops need: 108 of 109 false accepted at every level. Warehouse still has no hard negatives.
+- **AP is flat for V0–V2** (≥ 99.7): the drift levels added here (≤ 0.85 m per 100 m) are small next to Escalator's own escalator-ride drift (ATE 4.2 m), so the test set is already dominated by its own drift.
+- Under the place label MR is 0 for all of V0–V2 at all levels (same-pass matches), as in E2.
+
 ## M6: end-to-end integration (started 2026-12-20)
 
 The user said "start" while E3 was still running; taken as the go-ahead for M6. The M5 report follows when E3 finishes.
