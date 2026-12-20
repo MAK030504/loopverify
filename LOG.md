@@ -650,3 +650,49 @@ Run: `LOOPVERIFY_REMOTE=<user@host> python scripts/m6_e5.py configs/m6/e5.yaml` 
 - Time per candidate depends more on the number of LM iterations than on graph size (V0 median 204 / 106 / 156 ms for < 1,000 / 1,000–2,500 / 2,500–5,000 keyframes).
 - **Total per run (E4, laptop, from the verifier logs):** V0 18.4 s over 64 calls, V1 3.6 s / 5, V2 1.7 s / 3, V3 0.009 s / 103, V2+V3 0.027 s / 128, against runs of about 1 h. The totals differ mainly because the runs diverge and see different numbers of candidates, not because of per-candidate cost.
 - **Deviation (DEV19):** E5 per-candidate timing uses a native g++ 11.4 build on the remote machine, not the Docker image's g++ 7.5 used for E4 (Docker was not available to the user's account there at the time). Same source, flags and Eigen version; absolute times are therefore specific to that compiler and machine. E4 totals are from the laptop and are not comparable in absolute terms to the E5 per-candidate table.
+
+## M7: synthetic experiments and ablations (started 2026-12-20)
+
+### M7.1 Pose-graph benchmarks (V10 resolved for two graphs)
+
+- Source: SLAM++ data folder, <https://sourceforge.net/projects/slam-plus-plus/files/data/> and its `ground truth/` subfolder (fetched 2026-12-20, `data/posegraphs/raw/`, sha256 in the shell log below). Luca Carlone's page still timed out (`curl` returned nothing in 40 s).
+  - `gt/sphere2500_groundtruth_solution.txt` (2,500 poses), `gt/sphere2500_groundtruth.txt` (noise-free, 4,949 edges, 2,450 loops; every loop links poses 50 apart, 3.06 m).
+  - `gt/manhattanOlson3500_groundtruth_solution.txt` (3,500 poses), `gt/manhattanOlson3500_groundtruth.txt` (noise-free, 5,598 edges, 2,099 loops, 1.0–4.47 m).
+  - Also kept: `sphere2500.txt`, `parking-garage.txt`, `manhattanOlson3500.txt`, `intel.txt` (noisy versions, unused). Intel, CSAIL and parking-garage have no ground truth there, so they are not used.
+  - sha256: sphere2500_groundtruth_solution 46f75f79…, sphere2500_groundtruth b9cfd29c…, manhattanOlson3500_groundtruth_solution 764673c6…, manhattanOlson3500_groundtruth 058854bc….
+- **Conventions, checked not assumed:** composing consecutive ground-truth vertices and comparing with the noise-free edges. Sphere2500 vertices are `x y z` + axis-angle; its edges are `x y z` + extrinsic xyz Euler angles (roll, pitch, yaw): agreement 1.2e-6 median, 4e-6 max (print precision). Every other combination tried was off by 5e-3 to 1.6. Manhattan3500: `x y θ`, edges `dx dy dθ`, agreement 1e-6. Manhattan is lifted to SE(3) with z = 0.
+
+### M7.2 E6 design (decisions D17, D18)
+
+- **D17 (user, "Copy a real loop's offset"):** true candidates are the graph's own loop edges (≥ 20 poses apart) measured as G_c⁻¹G_l·Exp(ν), ν ~ N(0, 0.05 m, 0.01 rad). False candidates are random pairs ≥ 20 poses apart and > 10 m apart by ground truth, given the measurement of a randomly chosen true loop (fresh noise), i.e. they look like real loops (perceptual aliasing).
+- **D18 (user, "Validation seeds, plus cross-graph"):** per graph and drift level, drift models (V1 sqrt, V2 power, V3 translation and rotation power) are fitted and τ (V0-tuned) and γ (V1, V2) tuned on validation seeds 1–3 (D13 rule: 0.99 × the smallest wrong value); results on test seeds 11–15 (mean ± std). Extra: tune on one graph, test on the other.
+- Odometry: random walk on the ground-truth steps with the E3 model (σ_t = k√d, σ_r = (k/100 m)√d), k ∈ {0.01, 0.03, 0.1, 0.3} m/√m. The same noise draws are scaled across levels for a seed, and the same candidates are used at every level for a seed (paired comparison). The snapshot for a candidate is the odometry up to the current pose (as VO mode in M2).
+- 100 true + a pool of 900 false per set; main result uses the first 100 false (50 %), outlier sweep 10 / 100 / 300 / 900 (9–90 %). V0 is reported both as published (τ = 0.5) and tuned (V0-tuned), so the adaptive variants are compared with an equally tuned fixed threshold. τ_floor 0.5, p = 0.99 (D13).
+- Code: `src/synthetic/posegraph.py` (5 tests in `tests/test_posegraph.py`), `scripts/m7_e6.py` (generate / score / evaluate), `configs/m7/e6.yaml`, `scripts/m7_plot_e6.py`. New C++ tool `Examples/Tools/loopverify_batch.cc` (in the ORB-SLAM2 patch): ROVER score of many candidates on prefixes of one trajectory, same `roverScore` as inside ORB-SLAM2.
+- Scoring: 64,000 candidates (2 graphs × 4 levels × 8 seeds × 1,000) on the remote workstation, 26 parallel jobs, native g++ 11.4 build as E5 (DEV19), 23:22–00:26.
+- **Check:** `scripts/m7_batch_check.py` compares 32 candidates (both graphs, all levels, small snapshots) with the Python ROVER: convergence agrees 32/32, |Δscore| ≤ 7.4e-10 (median 3.6e-13). `results/m7/e6/batch_check.csv`.
+- **Non-convergence:** 7,773 of 64,000 PGOs hit the 100-iteration limit, 7,768 of them false loops (Manhattan 1,277–2,323 per level of 7,200; Sphere 51–59), 5 true (Manhattan k ≥ 0.1). As in M2, a non-converged candidate is rejected (ROVER score +inf).
+
+### M7.3 E6 results
+
+`results/m7/e6/e6_summary.csv` (mean, std over 5 test seeds), `e6_per_seed.csv`, `e6_tuning.csv`, figure `fig_e6.png`. Main setting: 100 true + 100 false, tuned on the same graph.
+
+| graph, k | V0 (τ 0.5): MR / recall@op / FP | V0-tuned: recall / FP | V2: MR / recall / FP | V3: recall / FP | V2+V3: recall / FP |
+|---|---|---|---|---|---|
+| Sphere 0.01–0.03 | 100 / 100 % / 0 | 100 % / 0.4–0.6 | 100 / 100 % / 0 | 2–34 % / 0 | 2–34 % / 0 |
+| Sphere 0.1 | 100 / 79 % / 0 | 100 % / 0.8 | 100 / 100 % / 0 | 89 % / 0 | 89 % / 0 |
+| Sphere 0.3 | 95.4 / 19 % / 0 | 88 % / 0.2 | 85.2 / 86 % / 0.4 | 97 % / 0.8 | 84 % / 0.2 |
+| Manhattan 0.01 | 100 / 100 % / 0 | 100 % / 0 | 100 / 100 % / 0 | 12 % / 0 | 12 % / 0 |
+| Manhattan 0.03 | 98.2 / 79 % / 0 | 83 % / 0 | 100 / 94 % / 0 | 46 % / 0 | 42 % / 0 |
+| Manhattan 0.1 | 74.8 / 53 % / 0 | 60 % / 0.2 | 90.0 / 75 % / 0.4 | 88 % / 0.4 | 65 % / 0.2 |
+| Manhattan 0.3 | 50.2 / 31 % / 0 | 40 % / 0.2 | 48.6 / 40 % / 0.2 | 98 % / 8.8 | 39 % / 0 |
+
+(V1 is within 0.5 points of V2 everywhere: the fitted drift exponent is 0.49–0.52 on these random-walk odometries, so sqrt and power models coincide.)
+
+Findings, as they are:
+- **Where drift is moderate, the adaptive threshold helps, and not only against ROVER's untuned τ.** Manhattan k = 0.03 and 0.1: V2 recall 94 % and 75 % against 83 % and 60 % for the equally tuned V0, MR 100 / 90 against 98 / 75; Sphere k = 0.1: V2 100 % recall with 0 FP, V0-tuned 100 % with 0.8 FP. This is the H1 effect under controlled conditions, which the real data could not show (no hard negatives on Warehouse).
+- **It does not hold at the largest drift.** Sphere k = 0.3: V0-tuned ranks better than V2 (MR 95.4 vs 85.2) and matches its operating point; Manhattan k = 0.3: equal (recall 40 %, MR ~49). At low drift every variant except V3 is perfect.
+- **Tuned operating points keep a small false-positive rate on test seeds** (mean 0.2–0.8 FP per 100 false for the tuned variants), because the validation minimum does not bound unseen seeds. Outlier sweep: at 900 false (90 %), V0-tuned has 6.2 FP and V2 3.2 FP (Sphere k = 0.1); 0.4 and 0.8 (Manhattan k = 0.1). AP falls with the outlier ratio for V0 faster than for V2 on Manhattan (k = 0.1: 94.6 vs 98.8 at 90 %).
+- **Cross-graph transfer (tune on the other graph):** V1/V2 transfer with fewer false positives than V0-tuned on Manhattan (0.2–0.4 vs 0.8–1.8 FP per 100, k ≤ 0.1) and lose recall like V0-tuned on Sphere at k = 0.3 (44 % vs 35 %). Transfer works here because both graphs have the same odometry noise model; E2's failure (Warehouse → Escalator) involved a different kind of drift.
+- **V3 is badly calibrated in both directions.** At low drift its covariance (from the drift model only) is smaller than the loop measurement noise, so it rejects true loops (2–46 % recall); at k = 0.3 on Manhattan it accepts 8.8 false per 100. Its Σ has no term for the loop measurement itself. E7 varies p; adding a measurement-noise term would be a model change, not in the spec.
+- V2+V3 inherits V3's low recall at low drift.

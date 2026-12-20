@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 08a8af4..84ec5c8 100644
+index 08a8af4..be45b93 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -68,6 +68,7 @@ src/KeyFrameDatabase.cc
@@ -10,7 +10,7 @@ index 08a8af4..84ec5c8 100644
  )
  
  target_link_libraries(${PROJECT_NAME}
-@@ -111,3 +112,9 @@ add_executable(mono_euroc
+@@ -111,3 +112,13 @@ add_executable(mono_euroc
  Examples/Monocular/mono_euroc.cc)
  target_link_libraries(mono_euroc ${PROJECT_NAME})
  
@@ -20,6 +20,10 @@ index 08a8af4..84ec5c8 100644
 +add_executable(loopverify_score
 +Examples/Tools/loopverify_score.cc)
 +target_link_libraries(loopverify_score ${PROJECT_NAME})
++
++add_executable(loopverify_batch
++Examples/Tools/loopverify_batch.cc)
++target_link_libraries(loopverify_batch ${PROJECT_NAME})
 diff --git a/Examples/Stereo/stereo_euroc.cc b/Examples/Stereo/stereo_euroc.cc
 index 6bc09c5..b6ca4d4 100644
 --- a/Examples/Stereo/stereo_euroc.cc
@@ -65,6 +69,87 @@ index 6bc09c5..b6ca4d4 100644
              double t;
              ss >> t;
              vTimeStamps.push_back(t/1e9);
+diff --git a/Examples/Tools/loopverify_batch.cc b/Examples/Tools/loopverify_batch.cc
+new file mode 100644
+index 0000000..8cbcb49
+--- /dev/null
++++ b/Examples/Tools/loopverify_batch.cc
+@@ -0,0 +1,75 @@
++/**
++ * loopverify: ROVER score for many loop candidates on one odometry trajectory (M7 / E6, E7).
++ * Usage: loopverify_batch <trajectory> <candidates> [shard nshards]
++ * Trajectory: N lines of 12 numbers (rows 0-2 of Twc, row-major), in pose order.
++ * Candidates: one per line, "id i_cur j_loop" then 16 numbers of T_cm (row-major), T_cm the
++ *   measured pose of the loop camera in the current camera (= X_cur^-1 X_loop if correct).
++ * Each candidate is scored on the snapshot X[0..i_cur] (odometry only, as in VO mode), exactly as
++ * LoopVerifier's V0 path does. Only lines with (line index % nshards) == shard are processed.
++ * LOOPVERIFY_MAX_ITER sets the PGO iteration limit (default 100).
++ * Output, one line per candidate: id score converged iterations path_len time_ms
++ */
++#include "LoopVerifier.h"
++
++#include <chrono>
++#include <cstdlib>
++#include <fstream>
++#include <iomanip>
++#include <iostream>
++#include <sstream>
++#include <string>
++
++int main(int argc, char **argv)
++{
++    if(argc != 3 && argc != 5)
++    {
++        std::cerr << "usage: loopverify_batch <trajectory> <candidates> [shard nshards]" << std::endl;
++        return 2;
++    }
++    const int shard = argc == 5 ? std::atoi(argv[3]) : 0;
++    const int nshards = argc == 5 ? std::atoi(argv[4]) : 1;
++    const char *mi = std::getenv("LOOPVERIFY_MAX_ITER");
++    const int maxIter = mi ? std::atoi(mi) : 100;
++
++    loopverify::PoseVec X;
++    {
++        std::ifstream f(argv[1]);
++        if(!f) { std::cerr << "cannot open " << argv[1] << std::endl; return 1; }
++        Eigen::Matrix4d T = Eigen::Matrix4d::Identity();
++        while(true)
++        {
++            for(int r = 0; r < 3; r++) for(int c = 0; c < 4; c++) f >> T(r, c);
++            if(!f) break;
++            X.push_back(T);
++        }
++    }
++    std::ifstream g(argv[2]);
++    if(!g) { std::cerr << "cannot open " << argv[2] << std::endl; return 1; }
++    std::cout << std::setprecision(12);
++    std::string line;
++    long k = -1;
++    while(std::getline(g, line))
++    {
++        if(line.empty()) continue;
++        k++;
++        if(k % nshards != shard) continue;
++        std::istringstream s(line);
++        std::string id;
++        int i, j;
++        Eigen::Matrix4d Tcm;
++        s >> id >> i >> j;
++        for(int r = 0; r < 4; r++) for(int c = 0; c < 4; c++) s >> Tcm(r, c);
++        if(!s || i < 0 || j < 0 || i >= (int)X.size() || j >= i)
++        {
++            std::cerr << "bad candidate line " << k << std::endl;
++            return 1;
++        }
++        const auto t0 = std::chrono::steady_clock::now();
++        const loopverify::PoseVec snap(X.begin(), X.begin() + i + 1);
++        const loopverify::RoverResult r = loopverify::roverScore(snap, i, j, loopverify::inverse(Tcm), maxIter);
++        const double L = loopverify::pathLength(snap, i, j);
++        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
++        std::cout << id << " " << r.score << " " << r.converged << " " << r.iterations << " " << L << " " << ms << "\n";
++    }
++    return 0;
++}
 diff --git a/Examples/Tools/loopverify_score.cc b/Examples/Tools/loopverify_score.cc
 new file mode 100644
 index 0000000..c000527
