@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import os
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -20,6 +21,9 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from verifiers.adaptive import chi2_limit  # noqa: E402
+
+# Resolve bash through PATH (Git Bash); a bare "bash" makes Windows pick WSL bash from System32 first.
+BASH = os.environ.get("LOOPVERIFY_BASH") or shutil.which("bash") or "bash"
 
 EVO = ROOT / ".venv" / "Scripts" / "evo_ape"
 
@@ -60,7 +64,7 @@ def run(cfg: dict, seq: str, variant: str) -> Path:
     (out / "verifier_env.yaml").write_text(yaml.safe_dump(verifier_env(cfg, variant)), newline="\n")
     print(f"run {rel}", flush=True)
     with open(out / "run.out", "w") as log:
-        subprocess.run(["bash", "scripts/run_orbslam2_stereo.sh", s["seq_dir"], s["settings"], rel],
+        subprocess.run([BASH, "scripts/run_orbslam2_stereo.sh", s["seq_dir"], s["settings"], rel],
                        cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     subprocess.run([str(EVO), "tum", str(ROOT / s["gt"]), str(out / "CameraTrajectory.txt"), "-a",
                     "--t_max_diff", str(s["t_max_diff_s"]), "--save_results", str(out / "ape.zip"),
