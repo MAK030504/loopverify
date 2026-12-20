@@ -70,7 +70,7 @@ def launch(cfg: dict) -> None:
     (stage / "jobs.txt").write_text("".join(lines), newline="\n")
     (stage / "run_one.sh").write_text(
         "#!/bin/bash\n# one E4 repeat: env file, sequence dir, settings, output dir (relative to the repo)\n"
-        "cd \"$(dirname \"$0\")/../../..\"\n"
+        "cd \"$(dirname \"$0\")/../../../..\" || exit 1\n"
         "E=\"$1\"; SEQ=\"$2\"; SET=\"$3\"; OUT=\"$4\"\n"
         "[ -f \"$OUT/exit\" ] && [ \"$(cat \"$OUT/exit\")\" = 0 ] && exit 0\n"
         "mkdir -p \"$OUT\"\n"

@@ -1,6 +1,10 @@
 """M5 / E3: drift stress test (LOG M5.4, D15).
 
 Usage: python scripts/m5_e3_noise.py configs/m5/e3.yaml [k ...]
+Several seeds (M8 fix 2): if the config has `seeds: [base0, base1, ...]` the levels are run once per
+base seed (seed = base*100 + level index, as E3), into out_dir/seed_<i>/k_<k>/; k = 0 (no noise) only
+for seed index 0. Optional `only_seeds: [i, ...]` restricts the seed indices. Without `seeds` the
+behaviour is unchanged (single `seed`, out_dir/k_<k>/).
 For each noise level k (default: all in the config):
   1. replay both sequences, perturb each snapshot's odometry (src/synthetic/odometry_noise.py),
      recompute path length, V3 residual and ROVER score of every posed candidate;
@@ -77,12 +81,29 @@ def noisy_inputs(dcfg: dict, k: float, k_r: float, seed: int, cfg: dict, outdir:
 
 
 def main(cfg_path: str, only: list[float]) -> None:
+    cfg = yaml.safe_load(open(cfg_path))
+    (ROOT / cfg["out_dir"]).mkdir(parents=True, exist_ok=True)
+    shutil.copy(cfg_path, ROOT / cfg["out_dir"] / "config.yaml")
+    if "seeds" not in cfg:
+        run_levels(cfg, only)
+        return
+    for si, base in enumerate(cfg["seeds"]):
+        if "only_seeds" in cfg and si not in cfg["only_seeds"]:
+            continue
+        c = dict(cfg, seed=int(base), out_dir=f"{cfg['out_dir']}/seed_{si}")
+        if si > 0:
+            c["levels_k_m_per_sqrt_m"] = [k for k in cfg["levels_k_m_per_sqrt_m"] if k != 0]
+        # keep the level index of the full list, so seed index 0 is exactly E3's seed derivation
+        c["_level_index"] = {k: li for li, k in enumerate(cfg["levels_k_m_per_sqrt_m"])}
+        (ROOT / c["out_dir"]).mkdir(parents=True, exist_ok=True)
+        run_levels(c, only)
+
+
+def run_levels(cfg: dict, only: list[float]) -> None:
     import m4_fit_drift
     import m5_e2_variants
-    cfg = yaml.safe_load(open(cfg_path))
     out = ROOT / cfg["out_dir"]
     out.mkdir(parents=True, exist_ok=True)
-    shutil.copy(cfg_path, out / "config.yaml")
     dcfg = yaml.safe_load(open(ROOT / cfg["drift_config"]))
     e2cfg = yaml.safe_load(open(ROOT / cfg["e2_config"]))
     levels = cfg["levels_k_m_per_sqrt_m"]
@@ -90,7 +111,7 @@ def main(cfg_path: str, only: list[float]) -> None:
         if only and k not in only:
             continue
         k_r = k / float(cfg["rotation_k_divisor_m"])
-        seed = int(cfg["seed"]) * 100 + li
+        seed = int(cfg["seed"]) * 100 + cfg.get("_level_index", {}).get(k, li)
         lev = out / f"k_{k:g}"
         lev.mkdir(parents=True, exist_ok=True)
         print(f"== level k = {k} (rotation {k_r:g} rad/sqrt(m)), seed {seed}", flush=True)
