@@ -69,6 +69,10 @@ ORB-SLAM2; the others are Python and take seconds to minutes unless noted.
 | M7 / E6 synthetic | `python scripts/m7_e6.py configs/m7/e6.yaml generate`, `LOOPVERIFY_REMOTE=user@host python scripts/m7_e6.py configs/m7/e6.yaml score` (~1 h on 26 cores), `python scripts/m7_e6.py configs/m7/e6.yaml evaluate`; check `python scripts/m7_batch_check.py configs/m7/e6.yaml`; figure `python scripts/m7_plot_e6.py results/m7/e6` | **fig_e6.png** |
 | M8 iteration-cap check (remote) | `python scripts/m7_e6_itercheck.py configs/m7/e6.yaml prepare`, `LOOPVERIFY_REMOTE=user@host python scripts/m7_e6_itercheck.py configs/m7/e6.yaml score`, `python scripts/m7_e6_itercheck.py configs/m7/e6.yaml evaluate 100` (and `900`) | `results/m7/e6/itercheck/` |
 | M7 / E7 ablations | `python scripts/m7_e7.py configs/m7/e7.yaml`; figure `python scripts/m7_plot_e7.py results/m7/e7` | **fig_e7.png** |
+| M8 fix 1: E4 × 5 (remote) | `LOOPVERIFY_REMOTE=user@host python scripts/m8_e4_repeat.py configs/m8/e4_repeat.yaml launch`, then `... status`, `... fetch`, `... evaluate` | `results/m8/e4_repeat/e4r_summary.csv` |
+| M8 fix 2: E3 × 5 seeds | `python scripts/m5_e3_noise.py configs/m8/e3_seeds.yaml`; summary and figure `python scripts/m8_plot_e3_seeds.py results/m8/e3_seeds` | **fig_e3_seeds.png** |
+| M8 fix 4a: injected false loops, E2b | `python scripts/m8_inject_warehouse.py configs/m8/inject_warehouse.yaml`, `python scripts/m8_e2b.py configs/m8/e2b.yaml` | `results/m8/e2b/e2b_summary.csv` |
+| M8 fix 5: V3 + measurement noise (synthetic) | `python scripts/m8_v3_meas.py configs/m7/e6.yaml results/m8/v3_meas` (after E6) | `results/m8/v3_meas/v3m_summary.csv` |
 
 Every figure is drawn only from the saved tables of its step, so a figure can be redrawn without
 re-running the experiment. Seeds are fixed in the configs (E3 noise, E6 sets: validation seeds 1–3,

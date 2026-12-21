@@ -14,8 +14,8 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 
 | | Hypothesis | Verdict | Evidence |
 |---|---|---|---|
-| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On the real test sequence (Escalator) held for MR only at label tolerances ≥ 2 m / 30° (chosen without validation data, DEV20) and failed at the tuned operating point. Did not hold at the highest synthetic drift | E2, E6 |
-| H2 | The advantage grows with drift and is small at low drift | **Not supported.** Small or zero at low drift, as predicted, but it does not grow with drift: the MR gap peaks at moderate drift and vanishes or reverses at the highest (E6, V2 − tuned V0: Sphere 0 / 0 / 0 / −10.2, Manhattan 0 / +1.8 / +15.2 / −1.6 points; E3: 18.7 / 16.1 / 11.2 / 48.6, one seed) | E3, E6 |
+| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On the real test sequence (Escalator) held for MR only at label tolerances ≥ 2 m / 30° (chosen without validation data, DEV20) and failed at the tuned operating point, also after adding injected false loops to the validation set (E2b). Did not hold at the highest synthetic drift | E2, E2b, E6 |
+| H2 | The advantage grows with drift and is small at low drift | **Not supported.** Small or zero at low drift, as predicted, but it does not grow with drift: the MR gap peaks at moderate drift and vanishes or reverses at the highest (E6, V2 − tuned V0: Sphere 0 / 0 / 0 / −10.2, Manhattan 0 / +1.8 / +15.2 / −1.6 points; E3 with 5 seeds, V2 − V0: 18.7, 15.4 ± 10.7, 28.5 ± 24.3, 18.6 ± 20.2 points, seed spread larger than the trend) | E3, E6 |
 | H3 | The adaptive gate adds little runtime compared with the verification | **Held.** The threshold computation is below measurement noise (< 0.1 % of ROVER's verification); the path length it needs costs at most ~4 µs (bounded by V3's total time) | E5 |
 
 ## Main findings
@@ -25,12 +25,17 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
    and 98.9 % (V2); AP 99.93 → 100.00 (E2). This holds only at label tolerances of ≥ 2 m and ≥ 30°: at
    1 m or 15° MR is 0.0–0.1 % for both V0 and V2, and the tolerance could not be chosen on validation
    data (Warehouse has no revisits; DEV20). Under added odometry noise V2 stays ahead (MR gap 11–49
-   points over 4 noise levels, one seed each), but the gap does not grow with the noise (E3).
+   points over 4 noise levels with one seed; with 5 seeds V2 ≥ V0 in all 15 noisy runs, mean gap 15–29
+   points), but the gap does not grow with the noise (E3, LOG M8.6).
 2. **But the tuned operating point did not transfer from Warehouse to Escalator (negative).** Warehouse
    has no revisits and its wrong loops are all far off, so tuning γ on it gives a very loose threshold:
    on Escalator V1/V2 accept all 980 true loops and 108 of 109 false ones (precision 0.90), while V0 at
    τ0 = 0.5 accepts 201 true and 0 false. Adding drift (E3) and every ablation (E7: floor, growth model,
-   p) left this unchanged.
+   p) left this unchanged. **Adding 600 injected false loops to the Warehouse validation set (E2b,
+   LOG M8.7) did not fix it:** γ halves (V2 38.5 → 16.4), but V1/V2 still accept 107–108 of 109 Escalator
+   false loops, and an equally tuned fixed threshold (τ 2.98) accepts 107. So the failure is a shift in
+   drift scale between the validation and test sequences (Warehouse drift ~10× smaller), not only a lack
+   of hard negatives.
 3. **With validation data that contains realistic false loops, the adaptive threshold beats an equally
    tuned fixed one at moderate drift (synthetic).** E6 (Sphere2500, Manhattan3500, false loops that copy a
    real loop's offset, tuned on validation seeds, 5 test seeds): at k = 0.03 and 0.1 on Manhattan, V2
@@ -47,7 +52,11 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
    rejects every true loop on Escalator (drift far above the Warehouse model), rejects most true loops at
    low synthetic drift (loop measurement noise exceeds the modelled drift; no measurement term), and
    admits up to 8.8 false per 100 at high synthetic drift. No confidence level p from 0.9 to 0.9999 works
-   across drift levels (E7). V2+V3 inherits these failures.
+   across drift levels (E7). V2+V3 inherits these failures. **Adding a loop-measurement noise term
+   estimated on the validation seeds (LOG M8.8) fixes the low-drift failure** (recall at p = 0.99 from
+   2–46 % to 97–98 %, still 0 false) and gives the best recall at Manhattan k = 0.1 (98 % at 0.4 false per
+   100, V2 75 %), **but not the high-drift one** (Manhattan k = 0.3: still 8.8 false per 100). The real-data
+   version needs a real validation sequence with revisits (not done).
 6. **The drift-growth model matters where the true growth is known** (E7). On the synthetic
    random-walk odometry (√L) the linear model is clearly worse than √L or the fitted power law. On the
    image sequences the evidence is weak: Warehouse (simulated) drift grows as L^0.76 (M4), not √L as the spec assumed,
@@ -56,8 +65,11 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
    100) and lowers MR at the highest drift.
 7. **End to end (E4), the verifiers made no measurable difference to trajectory error on Escalator.**
    Inside ORB-SLAM2 (after its own geometric check, D16), every loop that reached a verifier was a true
-   revisit; ATE on the frames all runs tracked was 3.72–4.08 m for all six settings, one run each.
-   The error is dominated by escalator-ride drift and tracking loss, which loop closure does not fix.
+   revisit. With 5 runs per variant on the remote machine (LOG M8.5), the runs that apply loops (none,
+   V1, V2: 4.31–4.35 m mean ATE on common frames) are worse than those that reject them (V0, V3, V2+V3:
+   4.02–4.10 m), Mann–Whitney p = 1.6e-5 over 15 vs 15 runs. **On this sequence, closing true loops
+   slightly worsens the trajectory** (about 0.28 m), so rejecting them costs nothing here. The error is
+   dominated by escalator-ride drift and tracking loss, which loop closure does not fix.
 8. **Runtime (E5).** ROVER's verification: median 157 ms per candidate (p90 893 ms, max 1.75 s; one core
    of a Xeon W-2275, graphs up to 4,734 keyframes). The adaptive threshold adds −0.05 to −0.08 ms
    (noise); the path length is computed for every variant, so it is not in that difference, but V3's
@@ -71,8 +83,8 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 - **Our odometry differs from ROVER's.** Stereo ORB-SLAM2 without IMU stalls on escalators (ATE 4.2 m);
   ROVER used VINS-Fusion. E1 is therefore not a reproduction of the paper's Table I (LOG M3.4); MR on
   Escalator also depends strongly on the label definition (0–80 % over the tolerance grid).
-- **E4 is one run per variant**, ORB-SLAM2 is not deterministic, and with the verifier after ORB-SLAM2's
-  own check no false loop reached it: E4 measures only the cost of rejecting true loops.
+- **E4 has 5 runs per variant** (LOG M8.5; the first E4 had one), but with the verifier after
+  ORB-SLAM2's own check no false loop reached it: E4 measures only the cost of rejecting true loops.
 - **Synthetic data uses one odometry noise model** (random walk, E3/E6) and one false-loop model (D17);
   both graphs share them, which is why cross-graph transfer worked there and may not elsewhere.
 - **Pose-graph optimisations that hit the 100-iteration cap count as rejections**; in E6 this affected
@@ -95,5 +107,6 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 | `results/m5/e3/fig_e3_noise.png` | E3: AP, MR and operating points vs added odometry noise | `scripts/m5_plot_e3.py` |
 | `results/m7/e6/fig_e6.png` | E6: synthetic MR, operating-point recall, outlier sweep | `scripts/m7_plot_e6.py` |
 | `results/m7/e7/fig_e7.png` | E7: floor, drift growth, p | `scripts/m7_plot_e7.py` |
+| `results/m8/e3_seeds/fig_e3_seeds.png` | E3 with 5 noise seeds | `scripts/m8_plot_e3_seeds.py` |
 
 Commands to regenerate each figure from scratch are in [README.md](README.md).
