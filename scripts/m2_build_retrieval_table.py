@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -38,6 +39,13 @@ FIELDS = [
 # Fixed rotation from the GT pose frame to the ORB-SLAM2 camera frame (x right, y down, z forward).
 # rx180: GT camera frame with y up and z backward (CSE / Isaac Sim), checked in LOG.md M2.9.
 GT_TO_CAMERA = {"rx180": np.diag([1.0, -1.0, -1.0, 1.0])}
+# fp_bodyimu_rot: FusionPortable v1 GT is in the body-IMU frame; camera orientation = R^T of frame_cam00's
+# quaternion_sensor_bodyimu (20220209_calib). Checked on building_day (validation), LOG M8.10: relative
+# rotations agree to 0.68 deg median (8.2 deg without it). The ~0.1 m lever arm is not detectable and is left out.
+_q = [0.500292, 0.490181, -0.508467, 0.500889]   # qw, qx, qy, qz
+_C = np.eye(4)
+_C[:3, :3] = Rotation.from_quat([_q[1], _q[2], _q[3], _q[0]]).as_matrix().T
+GT_TO_CAMERA["fp_bodyimu_rot"] = _C
 
 
 def _score(args):
@@ -66,6 +74,9 @@ def main(cfg_path):
     C = GT_TO_CAMERA[cfg["gt_to_camera"]] if cfg.get("gt_to_camera") else None
     limit = cfg.get("max_attempts")   # optional, for quick development runs
     gt_dt = float(cfg.get("gt_max_dt_s", 0.02))   # largest |t_kf - t_GT| for a GT match
+    # Optional global scale of the estimate vs GT, divided out of the measured translation before the GT
+    # comparison only (gt_rel_err_*); ROVER scores are unaffected. LOG M8.10 (building_day, D18).
+    est_scale = float(cfg.get("est_scale", 1.0))
 
     cands = load_retrieval_candidates(dump)
     selftest = load_retrieval_candidates(dump, "retrieval_selftest.csv")
@@ -123,7 +134,9 @@ def main(cfg_path):
                     if C is not None and c.pose_ok:
                         Ga = from_pq(gt.p[a:a + 1], gt.q[a:a + 1])[0] @ C
                         Gb = from_pq(gt.p[b:b + 1], gt.q[b:b + 1])[0] @ C
-                        E = inv(inv(Gb) @ Ga) @ c.T_cm      # GT vs measured cand -> cur
+                        Tm = c.T_cm.copy()
+                        Tm[:3, 3] /= est_scale
+                        E = inv(inv(Gb) @ Ga) @ Tm      # GT vs measured cand -> cur
                         row.update(gt_rel_err_t_m=float(np.linalg.norm(E[:3, 3])),
                                    gt_rel_err_r_deg=float(np.degrees(np.linalg.norm(so3_log(E[:3, :3])))))
             if c.pose_ok and c.n_pnp_inliers >= min_inl:
