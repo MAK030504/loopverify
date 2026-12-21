@@ -14,7 +14,7 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 
 | | Hypothesis | Verdict | Evidence |
 |---|---|---|---|
-| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On the real test sequence (Escalator) held for MR only at label tolerances ≥ 2 m / 30° (chosen without validation data, DEV20) and failed at the tuned operating point, also after adding injected false loops to the validation set (E2b). Did not hold at the highest synthetic drift | E2, E2b, E6 |
+| H1 | At equal precision, adaptive variants reach higher recall (MR) than the fixed threshold | **Partly held.** Held on synthetic data at moderate drift (5 test seeds, every seed). On the real test sequence (Escalator) held for MR only at label tolerances ≥ 2 m / 30° (the tolerance is now chosen on a real validation sequence, building_day: 2 m / 45°, LOG M8.11) and failed at the tuned operating point: too loose when tuned on Warehouse (E2, E2b), and collapsed to ROVER's own operating point when tuned on building_day (E2c). Did not hold at the highest synthetic drift | E2, E2b, E2c, E6 |
 | H2 | The advantage grows with drift and is small at low drift | **Not supported.** Small or zero at low drift, as predicted, but it does not grow with drift: the MR gap peaks at moderate drift and vanishes or reverses at the highest (E6, V2 − tuned V0: Sphere 0 / 0 / 0 / −10.2, Manhattan 0 / +1.8 / +15.2 / −1.6 points; E3 with 5 seeds, V2 − V0: 18.7, 15.4 ± 10.7, 28.5 ± 24.3, 18.6 ± 20.2 points, seed spread larger than the trend) | E3, E6 |
 | H3 | The adaptive gate adds little runtime compared with the verification | **Held.** The threshold computation is below measurement noise (< 0.1 % of ROVER's verification); the path length it needs costs at most ~4 µs (bounded by V3's total time) | E5 |
 
@@ -35,7 +35,11 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
    LOG M8.7) did not fix it:** γ halves (V2 38.5 → 16.4), but V1/V2 still accept 107–108 of 109 Escalator
    false loops, and an equally tuned fixed threshold (τ 2.98) accepts 107. So the failure is a shift in
    drift scale between the validation and test sequences (Warehouse drift ~10× smaller), not only a lack
-   of hard negatives.
+   of hard negatives. **Tuning on a real validation sequence with revisits (building_day, E2c, LOG
+   M8.11) removes the false acceptances but gains nothing:** it contains wrong constraints that agree
+   with equally wrong odometry (camera and odometry both miss motion just before a stairs/lift stall),
+   which ROVER scores ≈ 0; the tuning rule then allows no loosening (γ = 0), and V1/V2 reproduce ROVER's
+   201 true / 0 false on Escalator. Their ranking stays better (MR 98.5 / 97.9 vs 80.2).
 3. **With validation data that contains realistic false loops, the adaptive threshold beats an equally
    tuned fixed one at moderate drift (synthetic).** E6 (Sphere2500, Manhattan3500, false loops that copy a
    real loop's offset, tuned on validation seeds, 5 test seeds): at k = 0.03 and 0.1 on Manhattan, V2
@@ -56,7 +60,8 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
    estimated on the validation seeds (LOG M8.8) fixes the low-drift failure** (recall at p = 0.99 from
    2–46 % to 97–98 %, still 0 false) and gives the best recall at Manhattan k = 0.1 (98 % at 0.4 false per
    100, V2 75 %), **but not the high-drift one** (Manhattan k = 0.3: still 8.8 false per 100). The real-data
-   version needs a real validation sequence with revisits (not done).
+   version (E2c, Σ_meas and drift from building_day) keeps 95 % of validation true loops but only 18 % on
+   Escalator (177 true, 0 false): drift, not measurement noise, dominates there.
 6. **The drift-growth model matters where the true growth is known** (E7). On the synthetic
    random-walk odometry (√L) the linear model is clearly worse than √L or the fitted power law. On the
    image sequences the evidence is weak: Warehouse (simulated) drift grows as L^0.76 (M4), not √L as the spec assumed,
@@ -77,8 +82,9 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 
 ## Limitations
 
-- **One real test sequence with true loops** (Escalator), and one validation sequence without any
-  (Warehouse robot1), which is simulated (Isaac Sim), not real. The operating-point result rests on this single transfer. Hotel and
+- **One real test sequence with true loops** (Escalator). Validation: Warehouse robot1 (simulated, Isaac
+  Sim, no revisits) and, from M8 on, building_day (real, revisits; ORB-SLAM2 is 14.7 % off in scale on it
+  for an unknown reason, removed by one global factor, D18). The operating-point result rests on this single transfer. Hotel and
   Cross-floor were dropped (no public data, LOG V8, V9); WildScenes was left out (LOG M0).
 - **Our odometry differs from ROVER's.** Stereo ORB-SLAM2 without IMU stalls on escalators (ATE 4.2 m);
   ROVER used VINS-Fusion. E1 is therefore not a reproduction of the paper's Table I (LOG M3.4); MR on

@@ -73,6 +73,7 @@ ORB-SLAM2; the others are Python and take seconds to minutes unless noted.
 | M8 fix 2: E3 × 5 seeds | `python scripts/m5_e3_noise.py configs/m8/e3_seeds.yaml`; summary and figure `python scripts/m8_plot_e3_seeds.py results/m8/e3_seeds` | **fig_e3_seeds.png** |
 | M8 fix 4a: injected false loops, E2b | `python scripts/m8_inject_warehouse.py configs/m8/inject_warehouse.yaml`, `python scripts/m8_e2b.py configs/m8/e2b.yaml` | `results/m8/e2b/e2b_summary.csv` |
 | M8 fix 5: V3 + measurement noise (synthetic) | `python scripts/m8_v3_meas.py configs/m7/e6.yaml results/m8/v3_meas` (after E6) | `results/m8/v3_meas/v3m_summary.csv` |
+| M8 fixes 3, 4b, 5 (real): building_day / E2c | extract with `datasets.rosbag_extract` (config `configs/datasets/fusionportable_20220225_building_day.yaml`), ORB-SLAM2 as in `configs/m8/building_vo.yaml`, `python scripts/m2_build_retrieval_table.py configs/m8/building_retrieval.yaml`, `python scripts/m5_residuals.py results/m8/building_vo/candidates results/m8/residuals/building_vo.csv`, `python scripts/m4_fit_drift.py configs/m8/drift_building.yaml`, `python scripts/m8_e2c.py configs/m8/e2c.yaml` | `results/m8/e2c/` |
 
 Every figure is drawn only from the saved tables of its step, so a figure can be redrawn without
 re-running the experiment. Seeds are fixed in the configs (E3 noise, E6 sets: validation seeds 1–3,
