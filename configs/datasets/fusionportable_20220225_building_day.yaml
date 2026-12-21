@@ -1,0 +1,18 @@
+# FusionPortable v1, handheld, 20220225_building_day (decision D3).
+# Validation sequence for M8 fixes 3 and 5 (real). Topics, counts and duration are copied from the
+# escalator config and NOT yet checked for this bag: verify after unpacking before extracting.
+# GT file checked 2026-12-21: 599 s, 677 m, 6-DoF TUM, 42 % same-direction revisits (LOG M8.9).
+dataset: fusionportable_v1
+sequence: 20220225_building_day
+bag: data/fusionportable/raw/20220225_building_day/20220225_building_day.bag
+archive_gdrive_file_id: 1M4Ipuw6W60zgonhduZlU6yLMJHItVQ1E
+archive_size_bytes: 36634060995
+size_bytes: null  # unknown until unpacked
+topics:
+  left: /stereo/frame_left/image_raw/compressed
+  right: /stereo/frame_right/image_raw/compressed
+  gt: null
+gt_file: data/fusionportable/groundtruth/traj/20220225_building_day.txt
+gt_sha256: 80dee450a2223497c4274cbcbebe292bf6b6d008b036c44000b9d3c0aa1af2d4
+# Pairing tolerance copied from Escalator (same camera rig); re-check on this bag.
+pair_tol_ns: 25000000
