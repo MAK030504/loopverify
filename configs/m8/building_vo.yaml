@@ -1,0 +1,21 @@
+# M8 fix 3/5 (validation, building_day), same as Escalator M2: candidate table for FusionPortable 20220225_building_day (stereo, VO mode):
+# candidates that passed ORB-SLAM2's own geometric verification (candidates.csv).
+experiment: m2_building_vo
+dataset: fusionportable_v1
+sequence: 20220225_building_day
+orbslam2:
+  image: loopverify/orbslam2:m6  # m6 = m2 patch + verifier (off unless configured); VO run identical
+  mode: stereo
+  settings: configs/orbslam2/fusionportable_frame_stereo.yaml
+  vo_mode: true          # LOOPVERIFY_NO_CORRECTION=1: candidates dumped, never applied
+  viewer: false
+  run: "IMAGE=loopverify/orbslam2:m6 DUMP=1 VO=1 VIEWER=0 VOLUME=0 EXT=.jpg bash scripts/run_orbslam2_stereo.sh data/fusionportable/20220225_building_day configs/orbslam2/fusionportable_frame_stereo.yaml results/m8/building_vo"
+dump_dir: results/m8/building_vo/candidates
+gt_path: data/fusionportable/20220225_building_day/groundtruth.tum
+# GT is 10 Hz and not synchronised with the images: match within half its period.
+gt_max_dt_s: 0.05
+# Development tolerance only. Final tolerances are chosen on validation data (D4).
+tolerance: {dist_tol_m: 2.0, angle_tol_deg: 30.0, min_time_gap_s: 30.0}
+rover: {with_scale: false, odo_info: identity, loop_info: identity}
+seed: 0
+out_dir: results/m8/building_vo/table

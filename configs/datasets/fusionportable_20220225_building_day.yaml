@@ -1,13 +1,13 @@
 # FusionPortable v1, handheld, 20220225_building_day (decision D3).
-# Validation sequence for M8 fixes 3 and 5 (real). Topics, counts and duration are copied from the
-# escalator config and NOT yet checked for this bag: verify after unpacking before extracting.
+# Validation sequence for M8 fixes 3 and 5 (real). Bag read 2026-12-21 (rosbags 0.11.11): same stereo topics as
+# Escalator, left 11989 / right 11988 msgs, duration 599.6 s; unpacked 107,333,534,512 bytes, 7z CRC OK.
 # GT file checked 2026-12-21: 599 s, 677 m, 6-DoF TUM, 42 % same-direction revisits (LOG M8.9).
 dataset: fusionportable_v1
 sequence: 20220225_building_day
 bag: data/fusionportable/raw/20220225_building_day/20220225_building_day.bag
 archive_gdrive_file_id: 1M4Ipuw6W60zgonhduZlU6yLMJHItVQ1E
 archive_size_bytes: 36634060995
-size_bytes: null  # unknown until unpacked
+size_bytes: 107333534512
 topics:
   left: /stereo/frame_left/image_raw/compressed
   right: /stereo/frame_right/image_raw/compressed
