@@ -114,5 +114,7 @@ sequences" below means both; "synthetic" means the E6/E7 pose graphs. Every numb
 | `results/m7/e6/fig_e6.png` | E6: synthetic MR, operating-point recall, outlier sweep | `scripts/m7_plot_e6.py` |
 | `results/m7/e7/fig_e7.png` | E7: floor, drift growth, p | `scripts/m7_plot_e7.py` |
 | `results/m8/e3_seeds/fig_e3_seeds.png` | E3 with 5 noise seeds | `scripts/m8_plot_e3_seeds.py` |
+| `results/m8/e4_repeat/fig_e4_repeat.png` | E4, 5 runs per variant on Escalator | `scripts/m8_plot_figs.py` |
+| `results/m8/e2c/fig_e2c.png` | Escalator operating point and ranking of V2 by tuning source (E2, E2b, E2c) | `scripts/m8_plot_figs.py` |
 
 Commands to regenerate each figure from scratch are in [README.md](README.md).
