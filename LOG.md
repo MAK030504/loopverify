@@ -120,6 +120,7 @@ Semantic Scholar lists 6 citing papers (2026-12-18). By title/abstract, none pro
 | DEV23 | ROVER's temporal error metric (tATE) not computed | Its error term is not defined in the paper (V13) and E4 shows no ATE difference between variants to resolve over time |
 | DEV24 | Pose-graph files first downloaded by hand (curl), script added in M8 | `scripts/fetch_posegraphs.sh` now downloads them and checks the sha256 sums of M7.1 (same files) |
 | DEV25 | Code layout differs from spec §7 | Verifier rules live in `src/verifiers/{rover,adaptive}.py` (not one file per variant) and there is one driver per experiment step (`scripts/mN_*.py`) instead of `run_experiment.py` / `make_figures.py`; README maps every figure to its script |
+| DEV26 | Remote runs after M8 use a pinned Python 3.13 Docker image (`env/Dockerfile.python`, base digest pinned) and the native remote machine for ORB-SLAM2 | Laptop too slow for repeated runs; same pinned packages and the same ORB-SLAM2 image (`loopverify/orbslam2:m6`, copied with `docker save`) |
 
 ---
 
@@ -737,3 +738,78 @@ A separate agent reviewed the code, LOG.md and the draft README/RESULTS against 
 ### M8.3 Raw data removed (2026-12-21, user decision)
 
 After checking that the extractions are complete (Warehouse 19,283 stereo pairs and 77,136 GT poses; Escalator 14,277 pairs and 7,137 GT poses), the raw bags were deleted: `data/cse/raw/static_warehouse_robot1.bag` (79.8 GB) and `data/fusionportable/raw/20220216_escalator_day/20220216_escalator_day.bag` (121.8 GB). The downloaded 7z archive (37.3 GB) went to the Recycle Bin. Re-running extraction needs a fresh download (sources and sizes in M1).
+
+
+## M8 fixes (2026-12-21, user request: "do these", fixes 1–5 of the M8 follow-up list)
+
+### M8.4 Correction: Warehouse is simulated
+
+The CSE dataset README says it "use[s] the NVIDIA Isaac Sim to build data" (github.com/vision3d-lab/CSE_Dataset, README lines 19 and 139; found by the research agent, checked here). LOG M2.7 already called its cameras simulated, but README.md and RESULTS.md called Warehouse "real data". Both now say: Escalator is the only real recording; Warehouse is photorealistic simulation run through the same image pipeline. No number changes; the claims about "real data" now refer to Escalator only.
+
+### M8.5 Fix 1: E4 repeated 5 times per variant (remote machine)
+
+`scripts/m8_e4_repeat.py`, `configs/m8/e4_repeat.yaml`: same image, settings and verifier parameters as E4 (D16, tuned on Warehouse), 5 runs per (sequence, variant), 5 concurrent runs on the remote machine (Xeon W-2275, 31 GB). 40 of 40 runs finished (one launcher bug, the per-run script changed to the wrong directory, made all jobs fail instantly before ORB-SLAM2 started; fixed in `44e7bad` and relaunched). ATE on the 8,104 frames all 30 Escalator runs tracked (`results/m8/e4_repeat/e4r_summary.csv`):
+
+| Escalator | ATE common, mean ± std (m) | range | loops applied per run |
+|---|---|---|---|
+| none | 4.306 ± 0.106 | 4.16–4.41 | 4, 5, 5, 6, 4 |
+| V0 | 4.039 ± 0.154 | 3.93–4.30 | 2, 3, 4, 2, 3 |
+| V1 | 4.346 ± 0.091 | 4.22–4.44 | 4, 6, 4, 4, 5 |
+| V2 | 4.346 ± 0.079 | 4.22–4.42 | 5, 4, 5, 5, 5 |
+| V3 | 4.096 ± 0.104 | 3.97–4.20 | 0 |
+| V2+V3 | 4.024 ± 0.096 | 3.88–4.13 | 0 |
+
+Warehouse: none 0.124 ± 0.024 m, V2 0.132 ± 0.013 m, 0 loops in every run. Tracked frames 60.5–61.5 % on Escalator for every variant.
+- **Finding:** on Escalator the runs that apply loops (none, V1, V2; 15 runs) have higher ATE than the runs that reject them (V0, V3, V2+V3; 15 runs): 4.33 vs 4.05 m, Mann–Whitney p = 1.6e-5. Every loop that reached a verifier in E4 was a true revisit (M6.4), so on this sequence **closing true loops makes the trajectory slightly worse** (consistent with a loop correction spreading the escalator-ride drift over the trajectory; that mechanism is not verified). none vs V0 alone: p = 0.056 (5 vs 5).
+- These ATE values are higher than the laptop runs (3.72–4.08 m on 5,402 common frames): different machine, concurrent runs and a larger common frame set; only within-batch comparisons are made.
+
+### M8.6 Fix 2: E3 with 5 noise seeds (forked agent, remote machine)
+
+`scripts/m5_e3_noise.py` gained an optional `seeds:` list (seed index 0 = E3's own seed; committed in `44e7bad` together with the fix-1 launcher change), `configs/m8/e3_seeds.yaml` (base seeds 20261220–20261224), `scripts/m8_plot_e3_seeds.py`. Seed 0 on the remote reproduces the laptop E3 exactly (all 80 rows of `e3_summary.csv`). Escalator, posed, place_revisit, mean ± std over 5 seeds:
+
+| k | MR V0 | MR V1 | MR V2 | MR gap V2 − V0 (per seed) | V2 op. point TP / FP |
+|---|---|---|---|---|---|
+| 0 | 80.2 | 98.5 | 98.9 | 18.7 | 980 / 108 |
+| 0.01 | 83.3 ± 10.9 | 98.6 ± 0.4 | 98.7 ± 0.3 | 15.4 ± 10.7 (16.1, 30.7, 15.9, 13.5, 0.7) | 980 / 108 |
+| 0.02 | 69.2 ± 25.5 | 97.4 ± 1.7 | 97.7 ± 1.2 | 28.5 ± 24.3 (11.2, 62.0, 0.4, 41.0, 28.0) | 980 / 108 |
+| 0.05 | 39.9 ± 33.3 | 60.2 ± 29.6 | 58.5 ± 30.6 | 18.6 ± 20.2 (48.6, 0.3, 3.9, 10.6, 29.5) | 980 / 108 |
+
+- V2's MR ≥ V0's in all 15 seeded runs, but the gap does not grow with k; the spread between seeds (std 10–24 points, mostly from V0) exceeds the differences between levels. **H2 still not supported**; the operating-point failure (980 / 108) holds at every level and seed.
+
+### M8.7 Fix 4a: injected false loops in the Warehouse validation set (E2b)
+
+`scripts/m8_inject_warehouse.py`, `configs/m8/inject_warehouse.yaml`: E6's rule (D17) on Warehouse, validation only: an attempt drawn uniformly among those with an eligible earlier keyframe (> d_far by GT, ≥ 20 keyframes and ≥ 30 s earlier), then that keyframe uniformly; the measurement is the T_cm of a random real posed Warehouse candidate. 600 per setting, ROVER in Python (max_iter 100, as M2), remote machine. d_far = 10 m (E6's value, main): 255 of 600 converge, converged scores min 3.01, median 10.19; d_far = 5 m (sensitivity only): 309 converge, min 2.32. `scripts/m8_e2b.py` re-tunes with D13 on real + injected negatives (V0-tuned added, as in E6) and tests on Escalator exactly as E2:
+
+| d_far | variant | tuned value (E2) | Escalator place_revisit: AP / MR | op. point TP / FP |
+|---|---|---|---|---|
+| — | V0 (τ 0.5) | — | 99.93 / 80.20 | 201 / 0 |
+| 10 m | V0-tuned | τ = 2.98 | 99.93 / 80.20 | 980 / 107 |
+| 10 m | V1 | γ = 35.7 (61.8) | 99.98 / 98.47 | 980 / 108 |
+| 10 m | V2 | γ = 16.4 (38.5) | 100.00 / 98.88 | 980 / 107 |
+| 5 m | V0-tuned | τ = 2.30 | 99.93 / 80.20 | 975 / 53 |
+| 5 m | V2 | γ = 16.4 | 100.00 / 98.88 | 980 / 107 |
+
+- The hardest validation negative is now an injected one for every variant, and γ halves, but **the transfer still fails**: the tuned V1/V2 thresholds still accept 107–108 of 109 Escalator false loops, and so does an equally tuned fixed threshold. The Escalator false loops score below anything the Warehouse validation set produces once normalised by the Warehouse drift model, which is ~10× smaller than Escalator's drift (M4.2). So the failure is a drift-domain shift between the validation and test sequences, not only a lack of hard negatives. Not retuned on Escalator.
+
+### M8.8 Fix 5 (synthetic part): V3 with a loop-measurement noise term
+
+`scripts/m8_v3_meas.py`: Σ = Σ_drift(L) + Σ_meas, Σ_meas = per-axis mean squared error of the validation seeds' true-loop measurements against GT (recovers the generator's 0.05 m / 0.01 rad: 0.0505 m, 0.0097 rad). E6 main setting, same-graph tuning, mean over 5 test seeds (`results/m8/v3_meas/v3m_summary.csv`):
+- **Low drift fixed:** recall at p = 0.99 rises from 2 % / 34 % (Sphere k = 0.01 / 0.03) and 12 % / 46 % (Manhattan) to 97–98 %, still 0 FP.
+- **Moderate drift:** Manhattan k = 0.1, V3m recall 98.2 % at 0.4 FP (V2 75.2 % at 0.4, V0-tuned 59.6 % at 0.2); Sphere k = 0.1, 97.4 % at 0 FP.
+- **High drift not fixed:** Manhattan k = 0.3, V3m 8.8 FP per 100 (unchanged; tuned limit: 1.2 FP at 35 % recall); Sphere k = 0.3, 0.8 FP.
+- The real-data part (Σ_meas on a real validation sequence, then Escalator) waits for the validation sequence (fix 4b).
+
+### M8.9 Fix 4b: candidate validation sequences (ground truth checked, not downloaded)
+
+FusionPortable v1 ground-truth trajectories downloaded from the dataset's Drive folder (`groundtruth/traj/`, 0.3–0.8 MB each, TUM, 6-DoF, 10 Hz); the escalator file is identical to ours (7,137 poses, max difference 0). Same-direction revisits (≤ 2 m, ≤ 30°, ≥ 30 s apart, 1 Hz samples):
+
+| sequence | duration / length | revisiting samples | path gap median | bag (7z) |
+|---|---|---|---|---|
+| 20220216_escalator_day (test) | 713 s / 636 m | 50 % | 322 m | 37.3 GB |
+| 20220216_corridor_day | 572 s / 659 m | 49 % | 251 m | 32.2 GB |
+| 20220225_building_day | 599 s / 677 m | 42 % | 384 m | 36.6 GB |
+| 20220424_lab_one_loop / lab_two_loops | 247 s / 207 m; 563 s / 465 m | 33 % / 60 % | 182 / 231 m | not in the handheld or quadruped folders |
+
+- Whether corridor_day shares a building with the test is not settled: if all GT files share one map frame, 13 % of corridor_day lies within 5 m of the escalator path (building_day 3 %), but per-sequence map frames cannot be excluded from the files.
+- FusionPortableV2 `handheld_underground00` (research agent's first choice) has position-only GT per the V2 paper; not checked further.
+- Awaiting the user's choice and download.

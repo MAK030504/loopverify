@@ -1,0 +1,22 @@
+# M8 fix 2: E3 (drift stress test, D15) with 5 noise seeds per level instead of 1 (DEV21).
+# Identical to configs/m5/e3.yaml except `seeds` (base seeds; seed = base*100 + level index) and the
+# worker count. Seed index 0 is E3's own seed, so seed_0 must reproduce results/m5/e3.
+# k = 0 (no noise) is run for seed index 0 only. Nothing is tuned on Escalator.
+experiment: m8_e3_seeds
+levels_k_m_per_sqrt_m: [0.0, 0.01, 0.02, 0.05]
+rotation_k_divisor_m: 100.0
+seed: 20261220
+seeds: [20261220, 20261221, 20261222, 20261223, 20261224]
+workers: 10
+rover: {with_scale: false, max_iter: 100}
+min_inliers: 6
+drift_config: configs/m4/drift_warehouse.yaml
+e2_config: configs/m5/e2.yaml
+datasets:
+  warehouse_robot1:
+    dump_dir: results/m2/warehouse_robot1_vo/candidates
+    retrieval_table: results/m2/warehouse_robot1_vo/retrieval_table/retrieval_table.csv
+  escalator:
+    dump_dir: results/m2/escalator_vo/candidates
+    retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+out_dir: results/m8/e3_seeds
