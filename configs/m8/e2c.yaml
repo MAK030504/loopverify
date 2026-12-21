@@ -1,0 +1,25 @@
+# M8 fixes 3, 4b, 5 (real) / E2c: tolerance, Sigma_meas and thresholds chosen on building_day (validation,
+# D18 scale removed), tested once on Escalator. Rules: D13 (margin x hardest negative), D19 (MCC for the tolerance).
+experiment: m8_e2c
+validation:
+  dataset: fusionportable_20220225_building_day
+  retrieval_table: results/m8/building_vo/retrieval_table/retrieval_table.csv
+  residuals: results/m8/residuals/building_vo.csv
+  est_scale: 1.147
+test:
+  dataset: fusionportable_20220216_escalator_day
+  retrieval_table: results/m2/escalator_vo/retrieval_table/retrieval_table.csv
+  residuals: results/m5/residuals/escalator_vo.csv
+drift_fit: results/m8/drift_building/fit.yaml
+variants: {V1: sqrt, V2: power}
+constraint_tolerance: {err_t_m: 0.5, err_r_deg: 5.0}   # as E2's tuning
+tolerance_grid: {dist_tol_m: [1.0, 2.0, 3.0, 5.0], angle_tol_deg: [15.0, 30.0, 45.0]}   # E2's grid
+min_time_gap_s: 30.0
+min_inliers: 6
+tau0: 0.5
+tau_floor: 0.5
+margin: 0.99
+p: 0.99
+tuning_negatives: constraint   # E2/E2b protocol: relative-pose error > constraint_tolerance
+seed: 0   # nothing random
+out_dir: results/m8/e2c

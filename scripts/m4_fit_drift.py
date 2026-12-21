@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -23,6 +24,11 @@ from geometry.se3 import from_pq  # noqa: E402
 from uncertainty.drift import bin_rms, fit, log_rmse, pair_indices, path_length, relative_errors  # noqa: E402
 
 GT_TO_CAMERA = {"rx180": np.diag([1.0, -1.0, -1.0, 1.0]), None: np.eye(4)}
+# FusionPortable v1 GT (body-IMU frame) -> camera orientation; same definition as m2_build_retrieval_table (LOG M8.10)
+_q = [0.500292, 0.490181, -0.508467, 0.500889]   # qw, qx, qy, qz of frame_cam00 quaternion_sensor_bodyimu
+_C = np.eye(4)
+_C[:3, :3] = Rotation.from_quat([_q[1], _q[2], _q[3], _q[0]]).as_matrix().T
+GT_TO_CAMERA["fp_bodyimu_rot"] = _C
 
 
 def main(cfg_path: str) -> None:
@@ -45,7 +51,9 @@ def fit_trajectory(X_all: np.ndarray, kf_t: np.ndarray, cfg: dict, out: Path) ->
     C = GT_TO_CAMERA[cfg.get("gt_to_camera")]
     idx = [gt_at(gt, t, float(cfg["gt_max_dt_s"])) for t in kf_t]
     keep = np.array([k is not None for k in idx])
-    X = X_all[keep]
+    X = X_all[keep].copy()
+    # Optional global scale of the estimate (LOG M8.10, D18): divided out before comparing with GT.
+    X[:, :3, 3] /= float(cfg.get("est_scale", 1.0))
     gi = np.array([k for k in idx if k is not None])
     G = from_pq(gt.p[gi], gt.q[gi]) @ C
     Lp = path_length(X[:, :3, 3])

@@ -1,0 +1,14 @@
+# M8 fix 4b: drift models fitted on building_day (validation), with one global scale removed (D18, DEV27).
+experiment: m8_drift_building
+dump_dir: results/m8/building_vo/candidates       # VO-mode run (no loop applied)
+trajectory: final_snapshot   # keyframe poses at the end of the run (last state in kf_pose_log.csv)
+gt_path: data/fusionportable/20220225_building_day/groundtruth.tum
+gt_to_camera: fp_bodyimu_rot # FusionPortable GT body-IMU frame -> camera orientation (LOG M8.10)
+gt_max_dt_s: 0.05            # 10 Hz GT
+est_scale: 1.147             # LOG M8.10
+pairs: {stride: 5, min_sep: 1}            # every 5th keyframe as start, all later keyframes as end
+bins: {first_m: 0.5, n: 24}               # log-spaced from first_m to the largest path length
+min_count: 50                             # bins with fewer pairs are not used in the fit
+models: [sqrt, linear, power]             # V1 = sqrt (spec), V2a = power (free exponent)
+seed: 0   # nothing random; kept for the config convention
+out_dir: results/m8/drift_building
